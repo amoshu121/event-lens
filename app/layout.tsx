@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "./no-gradients.css";
 import "./redesign.css";
+import "./chart-v3.css";
 
 export const metadata: Metadata = {
   title: {

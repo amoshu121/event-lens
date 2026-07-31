@@ -1,0 +1,126 @@
+.v3-chart-heading {
+  align-items: flex-start;
+  gap: 28px;
+}
+
+.v3-chart-tools {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 14px;
+}
+
+.v3-range-controls {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--line);
+  background: var(--paper-strong);
+}
+
+.v3-range-controls button {
+  min-width: 46px;
+  padding: 8px 10px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font: 750 9px/1 "Cascadia Code", Consolas, monospace;
+  letter-spacing: .05em;
+}
+
+.v3-range-controls button:last-child { border-right: 0; }
+.v3-range-controls button:hover { color: var(--ink); background: #f2f0e7; }
+.v3-range-controls button[aria-pressed="true"] { color: white; background: var(--ink); }
+.v3-range-controls button:focus-visible { outline: 3px solid #8eb7ff; outline-offset: 2px; }
+
+.v3-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.v3-legend-item i {
+  width: 8px;
+  height: 8px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background: white;
+}
+
+.v2-chart-legend .macro,
+.v2-source-chip.macro { background: #7137d5; }
+.v2-chart-legend .signal,
+.v2-source-chip.signal { background: #262b29; }
+.v3-legend-item.macro i { border-radius: 1px; transform: none; }
+.v3-legend-item.signal i { border-radius: 0; transform: rotate(45deg); }
+
+.v3-marker {
+  cursor: pointer;
+  outline: none;
+}
+
+.v3-marker line {
+  stroke-width: 1.3;
+  stroke-dasharray: 3 6;
+  opacity: .34;
+}
+
+.v3-marker-shape {
+  fill: var(--paper-strong);
+  stroke-width: 3.5;
+  transition: fill .15s ease, stroke-width .15s ease;
+}
+
+.v3-marker text {
+  fill: var(--ink);
+  font: 800 8px/1 "Cascadia Code", Consolas, monospace;
+  pointer-events: none;
+}
+
+.v3-marker-sec line,
+.v3-marker-sec .v3-marker-shape { stroke: #e85d2f; }
+.v3-marker-news line,
+.v3-marker-news .v3-marker-shape { stroke: #1769d2; }
+.v3-marker-macro line,
+.v3-marker-macro .v3-marker-shape { stroke: #7137d5; }
+.v3-marker-signal line,
+.v3-marker-signal .v3-marker-shape { stroke: #262b29; }
+.v3-marker-signal line { stroke-dasharray: 2 4; opacity: .55; }
+.v3-marker-signal .v3-marker-shape { fill: #f8f7f0; stroke-width: 2.6; }
+
+.v3-marker.selected .v3-marker-shape,
+.v3-marker:hover .v3-marker-shape,
+.v3-marker:focus-visible .v3-marker-shape { fill: var(--ink); stroke-width: 5; }
+.v3-marker.selected text,
+.v3-marker:hover text,
+.v3-marker:focus-visible text { fill: white; }
+
+.v3-range-caption {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 0 34px 17px 78px;
+  color: var(--muted);
+  font: 650 8px/1.35 "Cascadia Code", Consolas, monospace;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.v2-dock-rank.macro { background: #7137d5; }
+.v2-dock-rank.signal { background: #262b29; }
+.v2-coverage button span.macro { color: #7137d5; }
+.v2-coverage button span.signal { color: #262b29; }
+
+@media (max-width: 840px) {
+  .v3-chart-heading { align-items: stretch; }
+  .v3-chart-tools { align-items: stretch; }
+  .v3-range-controls { align-self: flex-start; }
+  .v2-chart-legend { justify-content: flex-start; }
+}
+
+@media (max-width: 600px) {
+  .v3-range-caption { padding: 0 20px 16px; flex-direction: column; gap: 4px; }
+  .v3-range-controls { width: 100%; }
+  .v3-range-controls button { flex: 1; min-width: 0; }
+}

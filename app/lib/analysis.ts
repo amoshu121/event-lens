@@ -1,5 +1,6 @@
 import { analyzeTicker as runAnalysis, normalizeTicker } from "./analysis-engine";
 import { addEventOverlays } from "./event-overlays";
+import { enrichEventImpacts } from "./market-impact";
 import { addSupplementalNews } from "./supplemental-news";
 import type { AnalysisPayload, EventItem } from "../types";
 
@@ -66,6 +67,7 @@ export async function analyzeTicker(input: string): Promise<AnalysisPayload> {
   installProviderFetchPolicy();
   const raw = withDeduplicatedEvents(await runAnalysis(input));
   const withOverlays = await addEventOverlays(raw);
-  const withNews = await addSupplementalNews(withOverlays);
-  return withDeduplicatedEvents(withNews);
+  const supplemented = await addSupplementalNews(withOverlays) as AnalysisPayload;
+  const withNews = withDeduplicatedEvents(supplemented);
+  return enrichEventImpacts(withNews);
 }
