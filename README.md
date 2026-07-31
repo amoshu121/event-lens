@@ -1,18 +1,45 @@
 # Event Lens
 
-Event Lens is an interview-ready prototype that connects one year of US stock prices with official company filings and public news, then visualizes the highest-signal events on the price path.
+Event Lens is an interview-ready research prototype that connects one year of US stock prices with official disclosures, public news, macro context, and explicitly measured market response.
 
-## What it does
+## Product flow
 
-- Accepts any Yahoo-compatible US ticker, with a curated Mega-Cap 20 universe for fast demos.
-- Retrieves daily prices from Yahoo Finance’s public chart endpoint.
-- Retrieves issuer filings from the official SEC EDGAR submissions API.
-- Retrieves public headlines from Google News RSS and links back to the source.
-- Aligns event dates to the next available trading session.
-- Measures T+1 and T+3 stock returns, SPY-adjusted returns, sector-ETF-adjusted T+1 returns, and volume surprise versus the prior 20 trading sessions.
-- Ranks events using transparent source/form weights plus observed abnormal return, persistence, and volume.
+1. Search by company name or exact US ticker. Autocomplete uses the SEC issuer directory.
+2. Click a filing, news, macro, or unmatched-turn marker on the one-year price chart.
+3. Read the selected event and open its original public source.
+4. Review a dedicated impact panel with metric definitions and a plain-language interpretation.
+5. Browse news evidence separately from impact analysis; inspect official filings in a secondary disclosure table.
 
 The tool reports association, not causality, and is not investment advice.
+
+## Analysis metrics
+
+- Event close: close on the first trading session on or after the event date.
+- T+1 stock return: first aligned close versus the previous session close.
+- T+1 and T+3 versus SPY: stock return minus the broad-market ETF over the same window.
+- T+1 versus sector ETF: stock return minus the configured sector benchmark.
+- Volume surprise: event-session volume divided by the prior 20-session average.
+- Pre-event five-day move: context for possible anticipation or pre-existing momentum.
+- Post-event five-day move: raw stock movement through five aligned sessions.
+- Materiality score: a relative ranking index combining source weight, response size, persistence, and volume; it is not a probability.
+
+## Event coverage
+
+- SEC EDGAR filings supply official issuer events.
+- Google News RSS supplies public headline discovery and source links.
+- The Federal Reserve monetary-policy feed supplies official macro context.
+- A price-reversal detector flags local turns when no nearby ranked disclosure or headline is matched. These are explicitly labeled as unexplained research signals, never as causal events.
+- Source quotas keep the price map and evidence sections from being dominated by one source type.
+
+## Data sources
+
+| Layer | Source | Cost | Notes |
+| --- | --- | --- | --- |
+| Prices | Yahoo Finance chart endpoint | Free/public | Daily close and volume; no API key |
+| Filings and ticker search | SEC EDGAR | Free/official | No API key; descriptive user agent required |
+| Company news | Google News RSS | Free/public | Headline discovery; original publishers retain their content |
+| Macro | Federal Reserve monetary-policy RSS | Free/official | FOMC statements and related releases |
+| Benchmarks | SPY and selected SPDR sector ETFs | Free/public | Used for market- and sector-relative context |
 
 ## Run locally
 
@@ -21,26 +48,8 @@ npm install
 npm run dev
 ```
 
-Open the local URL shown by Vite. The first ticker request can take several seconds because the public sources are queried live; responses are cached in memory for six hours.
-
-## Data sources and constraints
-
-| Layer | Source | Cost | Notes |
-| --- | --- | --- | --- |
-| Price | Yahoo Finance chart endpoint | Free/public | Daily OHLCV; no API key |
-| Filings | SEC EDGAR submissions API | Free/official | No API key; respectful user agent and request rate required |
-| News | Google News RSS | Free/public | Headline discovery; original publishers retain their content |
-| Benchmarks | SPY and selected SPDR sector ETFs | Free/public | Used for market/sector-relative context |
-
-For a production deployment, set `SEC_USER_AGENT` to a descriptive application name and monitored contact address, add durable caching, and review each provider’s current terms and rate limits.
-
-## Scope choices
-
-- Display window: trailing one year of daily sessions.
-- Internal price lookback: two years, so early-window events still have prior-session and 20-day volume context.
-- Default universe: 20 recognizable US mega-cap companies across technology, communication, consumer, health care, financials, and energy.
-- Event cap: top 18 events after transparent scoring; top 10 are marked on the chart.
+For production, set `SEC_USER_AGENT` to a descriptive application name and monitored contact address, add durable caching, and review each provider’s current terms and rate limits.
 
 ## Validation set
 
-The prototype is designed to be exercised with `AAPL`, `TSLA`, and `JPM` as cross-sector test cases, then extended to any supported ticker through the same route: `/api/analyze?ticker=AAPL`.
+Cross-sector regression uses `AAPL`, `TSLA`, and `JPM`, plus autocomplete checks such as `A` → `AAPL`, `AVGO`, `AMD`, and `AMZN`.

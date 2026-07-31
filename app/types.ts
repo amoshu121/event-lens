@@ -1,10 +1,15 @@
-export type SourceKind = "SEC" | "NEWS";
+export type SourceKind = "SEC" | "NEWS" | "MACRO" | "SIGNAL";
 
 export type StockOption = {
   ticker: string;
   name: string;
   sector: string;
   sectorEtf: string;
+};
+
+export type TickerSuggestion = {
+  ticker: string;
+  name: string;
 };
 
 export type PricePoint = {

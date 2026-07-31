@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const templateRoot = new URL("../", import.meta.url);
-
 async function render(path = "/") {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
@@ -14,20 +12,20 @@ async function render(path = "/") {
   );
 }
 
-test("server-renders the Event Lens product shell", async () => {
+test("server-renders the redesigned Event Lens product shell", async () => {
   const response = await render();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html = await response.text();
-  assert.match(html, /<title>Event Lens — Stock Price &amp; Event Intelligence<\/title>/i);
-  assert.match(html, /Price moves/);
-  assert.match(html, /ANALYZE A TICKER/);
-  assert.doesNotMatch(html, /Your site is taking shape|react-loading-skeleton|codex-preview/i);
+  assert.match(html, /<title>Event Lens .* Stock Price &amp; Event Intelligence<\/title>/i);
+  assert.match(html, /Click the move/);
+  assert.match(html, /COMPANY NAME OR US TICKER/);
+  assert.doesNotMatch(html, /EVENT TAPE|MEGA-CAP 20 UNIVERSE|Your site is taking shape|react-loading-skeleton|codex-preview/i);
 });
 
-test("includes a visible research disclaimer", async () => {
+test("keeps the research boundary visible", async () => {
   const response = await render();
   const html = await response.text();
-  assert.match(html, /do not prove causality or constitute investment advice/i);
-  assert.ok(templateRoot.href.endsWith("/dashboard/"));
+  assert.match(html, /no causal claims/i);
+  assert.match(html, /not investment advice/i);
 });
