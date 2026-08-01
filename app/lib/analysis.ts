@@ -5,6 +5,7 @@ import { enrichEventImpacts } from "./market-impact";
 import type { AnalysisPayload, EventItem } from "../types";
 
 const nativeFetch = globalThis.fetch.bind(globalThis);
+const MATCHED_CATALYST_WINDOW_DAYS = 3;
 let installed = false;
 
 function installProviderFetchPolicy() {
@@ -61,12 +62,24 @@ function withDeduplicatedEvents(payload: AnalysisPayload) {
   return { ...payload, events, summary: { ...payload.summary, keyEventCount: events.length } };
 }
 
+function removeMatchedSignals(payload: AnalysisPayload) {
+  const catalysts = payload.events.filter((event) => event.sourceKind !== "SIGNAL");
+  const events = deduplicateRankedEvents(
+    payload.events.filter(
+      (event) =>
+        event.sourceKind !== "SIGNAL" ||
+        catalysts.every((catalyst) => dayDistance(catalyst.date, event.date) > MATCHED_CATALYST_WINDOW_DAYS),
+    ),
+  );
+  return { ...payload, events, summary: { ...payload.summary, keyEventCount: events.length } };
+}
+
 export { normalizeTicker };
 
 export async function analyzeTicker(input: string): Promise<AnalysisPayload> {
   installProviderFetchPolicy();
   const raw = withDeduplicatedEvents(await runAnalysis(input));
-  const withOverlays = await addEventOverlays(raw);
-  const withNews = withDeduplicatedEvents(await addHistoricalNews(withOverlays));
-  return enrichEventImpacts(withNews);
+  const withNews = withDeduplicatedEvents(await addHistoricalNews(raw));
+  const withOverlays = await addEventOverlays(withNews);
+  return enrichEventImpacts(removeMatchedSignals(withOverlays));
 }
