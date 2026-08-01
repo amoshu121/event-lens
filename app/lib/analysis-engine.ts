@@ -1,4 +1,5 @@
 import { getConfiguredStock } from "./config";
+import { HISTORICAL_NEWS_ARCHIVE } from "./historical-news-archive";
 import type {
   AnalysisPayload,
   EventImpact,
@@ -189,7 +190,7 @@ async function fetchSecEvents(company: SecCompany): Promise<RawEvent[]> {
       id: `sec-${accession || `${date}-${index}`}`,
       date,
       title,
-      summary: itemLabels.length ? itemLabels.join(" · ") : "Official filing published on SEC EDGAR.",
+      summary: itemLabels.length ? itemLabels.join(" 路 ") : "Official filing published on SEC EDGAR.",
       category,
       sourceKind: "SEC",
       source: "SEC EDGAR",
@@ -382,7 +383,7 @@ export async function analyzeTicker(input: string): Promise<AnalysisPayload> {
     fetchPrices("SPY"),
     sectorEtf === "SPY" ? Promise.resolve(null) : fetchPrices(sectorEtf),
     secCompanyResult ? fetchSecEvents(secCompanyResult) : Promise.resolve([]),
-    fetchNews(ticker, companyName),
+    HISTORICAL_NEWS_ARCHIVE[ticker]?.length ? Promise.resolve([]) : fetchNews(ticker, companyName),
   ]);
 
   if (spyResult.status === "rejected") throw new Error("The SPY benchmark is temporarily unavailable. Please try again.");
@@ -433,7 +434,7 @@ export async function analyzeTicker(input: string): Promise<AnalysisPayload> {
     currency: stockResult.meta.currency || "USD",
     sector: configured?.sector || "Unclassified",
     sectorEtf,
-    period: { from: first.date, to: last.date, label: "1 year · daily" },
+    period: { from: first.date, to: last.date, label: "1 year 路 daily" },
     summary: {
       latestPrice: round(last.close),
       oneYearReturnPct: round((last.close / first.close - 1) * 100),

@@ -1,8 +1,9 @@
 import type { AnalysisPayload, EventImpact, EventItem, PricePoint } from "../types";
+import { HISTORICAL_NEWS_ARCHIVE } from "./historical-news-archive";
 
 type Window = { date: string; start: string; end: string; strength: number };
 type Headline = { date: string; title: string; source: string; url: string; turn?: string };
-type ProviderMode = "live" | "alternate" | "cached" | "recent";
+type ProviderMode = "archive" | "live" | "alternate" | "cached" | "recent";
 type ProviderResult = { items: Headline[]; label: string; mode: ProviderMode };
 type StoredNews = { items: Headline[]; expiresAt: number };
 type JsonFeed = { items?: Array<{ url?: string; title?: string; date_published?: string }> };
@@ -263,6 +264,11 @@ async function yahooRecent(ticker: string): Promise<ProviderResult> {
 }
 
 async function provider(ticker: string, name: string, windows: Window[], existing: Headline[]) {
+  const archived = HISTORICAL_NEWS_ARCHIVE[ticker] || [];
+  if (hasHistoricalCoverage(archived)) {
+    return { items: archived, label: "Built-in historical archive - Google News sources", mode: "archive" };
+  }
+
   if (hasHistoricalCoverage(existing)) {
     await writeCachedNews(ticker, existing);
     return { items: existing, label: "Google News RSS - historical coverage", mode: "live" } satisfies ProviderResult;
