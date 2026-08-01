@@ -14,6 +14,7 @@ import {
 import type { AnalysisPayload, EventItem, TickerSuggestion } from "./types";
 
 const QUICK_PICKS = ["AAPL", "NVDA", "MSFT", "TSLA", "JPM"];
+const ANALYSIS_API_VERSION = "2026-08-01-cache-v2";
 
 function AnalysisMetric({ label, value, detail, valueTone = "" }: { label: string; value: string; detail: string; valueTone?: string }) {
   return <div className="v2-analysis-metric"><span>{label}</span><strong className={valueTone}>{value}</strong><p>{detail}</p></div>;
@@ -45,7 +46,11 @@ export default function StockEventDashboardV2() {
     const controller = new AbortController();
     setLoading(true);
     setError("");
-    fetch(`/api/analyze?ticker=${encodeURIComponent(activeTicker)}`, { signal: controller.signal })
+    fetch(`/api/analyze?ticker=${encodeURIComponent(activeTicker)}&clientVersion=${ANALYSIS_API_VERSION}`, {
+      signal: controller.signal,
+      cache: "no-store",
+      headers: { "Cache-Control": "no-cache" },
+    })
       .then(async (response) => {
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || "Analysis failed.");

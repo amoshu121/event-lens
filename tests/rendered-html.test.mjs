@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 async function render(path = "/") {
@@ -28,4 +29,14 @@ test("keeps the research boundary visible", async () => {
   const html = await response.text();
   assert.match(html, /no causal claims/i);
   assert.match(html, /not investment advice/i);
+});
+
+test("prevents stale analysis responses from crossing deployments", async () => {
+  const route = await readFile(new URL("../app/api/analyze/route.ts", import.meta.url), "utf8");
+  const dashboard = await readFile(new URL("../app/StockEventDashboardV2.tsx", import.meta.url), "utf8");
+  assert.match(route, /private, no-store, no-cache/);
+  assert.match(route, /CDN-Cache-Control.*no-store/);
+  assert.doesNotMatch(route, /stale-while-revalidate/);
+  assert.match(dashboard, /clientVersion=/);
+  assert.match(dashboard, /cache: "no-store"/);
 });
