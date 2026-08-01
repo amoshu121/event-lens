@@ -2,9 +2,10 @@ import type { AnalysisPayload, EventImpact, EventItem, PricePoint } from "../typ
 
 type Window = { date: string; start: string; end: string; strength: number };
 type Headline = { date: string; title: string; source: string; url: string; turn?: string };
-type ProviderMode = "live" | "cached" | "recent";
+type ProviderMode = "live" | "alternate" | "cached" | "recent";
 type ProviderResult = { items: Headline[]; label: string; mode: ProviderMode };
 type StoredNews = { items: Headline[]; expiresAt: number };
+type JsonFeed = { items?: Array<{ url?: string; title?: string; date_published?: string }> };
 
 const TARGET_COUNT = 8;
 const HISTORICAL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -181,16 +182,60 @@ function companyName(value: string) {
   return value.replace(/\b(incorporated|inc|corporation|corp|company|co|plc|holdings?)\.?\b/gi, " ").replace(/[^a-z0-9 ]/gi, " ").replace(/\s+/g, " ").trim();
 }
 
+function googleSearchUrl(ticker: string, name: string, start: string, end: string) {
+  const url = new URL("https://news.google.com/rss/search");
+  url.search = new URLSearchParams({
+    q: `(${ticker} OR "${companyName(name)}") stock after:${start} before:${end}`,
+    hl: "en-US",
+    gl: "US",
+    ceid: "US:en",
+  }).toString();
+  return url.href;
+}
+
 async function googleWindow(ticker: string, name: string, window: Window) {
-  const query = encodeURIComponent(`(${ticker} OR "${companyName(name)}") stock after:${window.start} before:${window.end}`);
-  const xml = await fetchXml(`https://news.google.com/rss/search?q=${query}&hl=en-US&gl=US&ceid=US%3Aen`);
+  const xml = await fetchXml(googleSearchUrl(ticker, name, window.start, window.end));
   return parseRss(xml, "Google News", window.date);
+}
+
+async function alternateWindow(ticker: string, name: string, window: Window) {
+  const proxy = new URL("https://feed2json.org/convert");
+  proxy.searchParams.set("url", googleSearchUrl(ticker, name, window.start, window.end));
+  const response = await fetch(proxy, {
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "Mozilla/5.0 (compatible; EventLens/1.0)",
+    },
+    signal: AbortSignal.timeout(15_000),
+    cf: { cacheEverything: true, cacheTtl: 21_600 },
+  } as RequestInit & { cf: { cacheEverything: boolean; cacheTtl: number } });
+  if (!response.ok) throw new Error(`${response.status} from feed2json.org`);
+  const body = await response.json() as JsonFeed;
+  return (body.items || []).flatMap((item): Headline[] => {
+    if (!item.title || !item.url || !item.date_published) return [];
+    const date = new Date(item.date_published);
+    if (Number.isNaN(date.getTime())) return [];
+    const divider = item.title.lastIndexOf(" - ");
+    const source = divider > 0 ? item.title.slice(divider + 3).trim() : "Google News";
+    const title = divider > 0 ? item.title.slice(0, divider).trim() : item.title.trim();
+    return title ? [{ date: date.toISOString().slice(0, 10), title, source, url: item.url, turn: window.date }] : [];
+  });
+}
+
+async function alternateHistory(ticker: string, name: string, windows: Window[]): Promise<ProviderResult> {
+  const items: Headline[] = [];
+  for (let index = 0; index < windows.length; index += 4) {
+    const batch = windows.slice(index, index + 4);
+    const results = await Promise.allSettled(batch.map((window) => alternateWindow(ticker, name, window)));
+    items.push(...results.flatMap((result) => result.status === "fulfilled" ? result.value : []));
+  }
+  if (!items.length) throw new Error("No historical alternate news results");
+  return { items, label: "Google News via Feed2JSON - historical fallback", mode: "alternate" };
 }
 
 async function googlePeriod(ticker: string, name: string, windows: Window[]) {
   const ordered = [...windows].sort((left, right) => left.start.localeCompare(right.start));
-  const query = encodeURIComponent(`(${ticker} OR "${companyName(name)}") stock after:${ordered[0].start} before:${ordered.at(-1)?.end}`);
-  const xml = await fetchXml(`https://news.google.com/rss/search?q=${query}&hl=en-US&gl=US&ceid=US%3Aen`);
+  const xml = await fetchXml(googleSearchUrl(ticker, name, ordered[0].start, ordered.at(-1)?.end || ordered[0].end));
   return parseRss(xml, "Google News");
 }
 
@@ -231,12 +276,18 @@ async function provider(ticker: string, name: string, windows: Window[], existin
     await writeCachedNews(ticker, [...live.items, ...existing]);
     return live;
   } catch {
-    if (cached) return cached;
-    if (existing.length) {
-      await writeCachedNews(ticker, existing);
-      return { items: existing, label: "Google News RSS - available historical results", mode: "live" };
+    try {
+      const alternate = await alternateHistory(ticker, name, windows);
+      await writeCachedNews(ticker, [...alternate.items, ...existing]);
+      return alternate;
+    } catch {
+      if (cached) return cached;
+      if (existing.length) {
+        await writeCachedNews(ticker, existing);
+        return { items: existing, label: "Google News RSS - available historical results", mode: "live" };
+      }
+      return yahooRecent(ticker);
     }
-    return yahooRecent(ticker);
   }
 }
 
@@ -314,8 +365,9 @@ export async function addHistoricalNews(payload: AnalysisPayload): Promise<Analy
       .sort((a, b) => b.score - a.score || b.date.localeCompare(a.date))
       .map((event, index) => ({ ...event, rank: index + 1 }));
     const warnings = payload.warnings.filter((warning) => !warning.includes("Google News RSS was temporarily unavailable"));
+    if (result.mode === "alternate") warnings.push("Direct Google News RSS was unavailable; historical date windows were recovered through Feed2JSON.");
     if (result.mode === "cached") warnings.push("Live Google News was temporarily unavailable; the last successful historical coverage is shown.");
-    if (result.mode === "recent") warnings.push(`${result.label} is active because no live or cached historical Google News coverage was available.`);
+    if (result.mode === "recent") warnings.push(`${result.label} is active because both historical access paths and the cache were unavailable.`);
     return {
       ...payload,
       events,
