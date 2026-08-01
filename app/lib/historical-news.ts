@@ -1,0 +1,241 @@
+import type { AnalysisPayload, EventImpact, EventItem, PricePoint } from "../types";
+
+type Window = { date: string; start: string; end: string; strength: number };
+type Headline = { date: string; title: string; source: string; url: string; turn?: string };
+type ProviderResult = { items: Headline[]; label: string; fallback: boolean };
+
+const TARGET_COUNT = 8;
+
+function round(value: number, digits = 2) {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+
+function distance(left: string, right: string) {
+  return Math.abs(new Date(`${left}T12:00:00Z`).getTime() - new Date(`${right}T12:00:00Z`).getTime()) / 86_400_000;
+}
+
+function offset(date: string, days: number) {
+  const value = new Date(`${date}T12:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+function normalize(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function category(title: string) {
+  const text = title.toLowerCase();
+  if (/earnings|revenue|profit|quarter|results|eps|forecast|guidance/.test(text)) return "Financial results";
+  if (/acqui|merger|takeover|buyout/.test(text)) return "M&A";
+  if (/launch|unveil|product|chip|model|platform|service/.test(text)) return "Product";
+  if (/partner|alliance|agreement|contract/.test(text)) return "Partnership";
+  if (/ceo|cfo|executive|appoint|resign|leadership/.test(text)) return "Leadership change";
+  if (/lawsuit|court|probe|investigat|regulat|antitrust|fine|ban/.test(text)) return "Legal & regulatory";
+  if (/dividend|buyback|repurchase|offering|debt|capital/.test(text)) return "Capital allocation";
+  if (/analyst|rating|upgrade|downgrade|price target/.test(text)) return "Analyst action";
+  return "Company news";
+}
+
+function impact(prices: PricePoint[], date: string): EventImpact {
+  const index = prices.findIndex((point) => point.date >= date);
+  if (index < 1 || distance(prices[index].date, date) > 4) {
+    return { marketDate: null, priceOnEvent: null, stockDay1Pct: null, abnormalDay1Pct: null, abnormalDay3Pct: null, sectorAbnormalDay1Pct: null, volumeMultiple: null };
+  }
+  const volumes = prices.slice(Math.max(0, index - 20), index).map((point) => point.volume).filter(Boolean);
+  const average = volumes.reduce((sum, value) => sum + value, 0) / Math.max(1, volumes.length);
+  return {
+    marketDate: prices[index].date,
+    priceOnEvent: round(prices[index].close),
+    stockDay1Pct: round((prices[index].close / prices[index - 1].close - 1) * 100),
+    abnormalDay1Pct: null,
+    abnormalDay3Pct: null,
+    sectorAbnormalDay1Pct: null,
+    volumeMultiple: average ? round(prices[index].volume / average) : null,
+  };
+}
+
+function strength(prices: PricePoint[], index: number) {
+  const day = Math.abs(prices[index].close / prices[index - 1].close - 1);
+  const before = prices[index].close / prices[index - 5].close - 1;
+  const after = prices[index + 5].close / prices[index].close - 1;
+  const reversal = before * after < 0 ? Math.abs(before) + Math.abs(after) : 0;
+  const volumes = prices.slice(Math.max(0, index - 20), index).map((point) => point.volume).filter(Boolean);
+  const average = volumes.reduce((sum, value) => sum + value, 0) / Math.max(1, volumes.length);
+  const volume = average ? Math.max(0, prices[index].volume / average - 1) * 0.025 : 0;
+  return day * 2.5 + reversal + volume;
+}
+
+function windowsFor(prices: PricePoint[]) {
+  const windows: Window[] = [];
+  for (let segment = 0; segment < TARGET_COUNT; segment += 1) {
+    const from = Math.max(5, Math.floor((prices.length * segment) / TARGET_COUNT));
+    const to = Math.min(prices.length - 6, Math.floor((prices.length * (segment + 1)) / TARGET_COUNT) - 1);
+    let best = from;
+    for (let index = from + 1; index <= to; index += 1) {
+      if (strength(prices, index) > strength(prices, best)) best = index;
+    }
+    const date = prices[best].date;
+    windows.push({ date, start: offset(date, -4), end: offset(date, 5), strength: strength(prices, best) });
+  }
+  return windows;
+}
+
+function decode(value: string) {
+  return value
+    .replace(/^<!\[CDATA\[|\]\]>$/g, "")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCharCode(Number.parseInt(code, 16)))
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">").replace(/&amp;/g, "&").trim();
+}
+
+function tag(block: string, name: string) {
+  const match = block.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${name}>`, "i"));
+  return match ? decode(match[1]) : "";
+}
+
+function parseRss(xml: string, defaultSource: string, turn?: string): Headline[] {
+  return (xml.match(/<item>[\s\S]*?<\/item>/gi) || []).flatMap((block) => {
+    const rawTitle = tag(block, "title");
+    const source = tag(block, "source") || defaultSource;
+    const title = rawTitle.endsWith(` - ${source}`) ? rawTitle.slice(0, -(source.length + 3)) : rawTitle;
+    const published = new Date(tag(block, "pubDate"));
+    const date = Number.isNaN(published.getTime()) ? "" : published.toISOString().slice(0, 10);
+    const url = tag(block, "link");
+    return date && title && url ? [{ date, title, source, url, turn }] : [];
+  });
+}
+
+async function fetchXml(url: string) {
+  const response = await fetch(url, {
+    headers: { Accept: "application/rss+xml, application/xml, text/xml", "User-Agent": "Mozilla/5.0 (compatible; EventLens/1.0)" },
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!response.ok) throw new Error(`${response.status} from ${new URL(url).hostname}`);
+  return response.text();
+}
+
+function companyName(value: string) {
+  return value.replace(/\b(incorporated|inc|corporation|corp|company|co|plc|holdings?)\.?\b/gi, " ").replace(/[^a-z0-9 ]/gi, " ").replace(/\s+/g, " ").trim();
+}
+
+async function googleWindow(ticker: string, name: string, window: Window) {
+  const query = encodeURIComponent(`(${ticker} OR "${companyName(name)}") stock after:${window.start} before:${window.end}`);
+  const xml = await fetchXml(`https://news.google.com/rss/search?q=${query}&hl=en-US&gl=US&ceid=US%3Aen`);
+  return parseRss(xml, "Google News", window.date);
+}
+
+async function googleHistory(ticker: string, name: string, windows: Window[]): Promise<ProviderResult> {
+  const items: Headline[] = [];
+  for (let index = 0; index < windows.length; index += 3) {
+    const batch = windows.slice(index, index + 3);
+    const results = await Promise.allSettled(batch.map((window) => googleWindow(ticker, name, window)));
+    items.push(...results.flatMap((result) => result.status === "fulfilled" ? result.value : []));
+  }
+  if (!items.length) throw new Error("No historical Google News results");
+  return { items, label: "Google News RSS - price-move windows", fallback: false };
+}
+
+async function yahooRecent(ticker: string): Promise<ProviderResult> {
+  const xml = await fetchXml(`https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(ticker)}&region=US&lang=en-US`);
+  const items = parseRss(xml, "Yahoo Finance");
+  if (!items.length) throw new Error("No Yahoo Finance news results");
+  return { items, label: "Yahoo Finance RSS - recent fallback", fallback: true };
+}
+
+async function provider(ticker: string, name: string, windows: Window[]) {
+  try {
+    return await googleHistory(ticker, name, windows);
+  } catch {
+    return yahooRecent(ticker);
+  }
+}
+
+function companyTokens(payload: AnalysisPayload) {
+  const ignored = new Set(["inc", "incorporated", "corporation", "corp", "company", "holdings", "holding", "group", "plc", "the"]);
+  return companyName(payload.companyName).toLowerCase().split(/\s+/).filter((token) => token.length >= 3 && !ignored.has(token));
+}
+
+function relevant(payload: AnalysisPayload, title: string) {
+  const text = title.toLowerCase();
+  return text.includes(payload.ticker.toLowerCase()) || companyTokens(payload).some((token) => text.includes(token));
+}
+
+function nearest(date: string, windows: Window[]) {
+  return windows.reduce((best, window) => distance(date, window.date) < best.days ? { window, days: distance(date, window.date) } : best, { window: windows[0], days: Number.POSITIVE_INFINITY });
+}
+
+function candidates(payload: AnalysisPayload, headlines: Headline[], windows: Window[]) {
+  const seen = new Set<string>();
+  return headlines.flatMap((headline, index): Array<EventItem & { turn: string | null }> => {
+    const key = normalize(headline.title);
+    if (!key || seen.has(key) || !relevant(payload, headline.title) || headline.date < payload.period.from || headline.date > payload.period.to) return [];
+    seen.add(key);
+    const measured = impact(payload.prices, headline.date);
+    if (!measured.marketDate) return [];
+    const close = nearest(headline.date, windows);
+    const kind = category(headline.title);
+    const turn = headline.turn || (close.days <= 4 ? close.window.date : null);
+    const base = kind === "Company news" ? 24 : kind === "Analyst action" ? 22 : 34;
+    const score = round(base + (close.days <= 4 ? Math.max(5, 25 - close.days * 5) : 0) + Math.min(24, Math.abs(measured.stockDay1Pct || 0) * 3) + Math.min(10, Math.max(0, (measured.volumeMultiple || 1) - 1) * 6), 1);
+    return [{
+      id: `historical-news-${headline.date}-${index}-${key.slice(0, 16).replaceAll(" ", "-")}`,
+      rank: 0,
+      date: headline.date,
+      title: headline.title,
+      summary: turn ? `Reported by ${headline.source}; selected near the significant price move centered on ${turn}.` : `Reported by ${headline.source}; retained as a material company headline.`,
+      category: kind,
+      sourceKind: "NEWS",
+      source: headline.source,
+      url: headline.url,
+      score,
+      impact: measured,
+      turn,
+    }];
+  });
+}
+
+function select(items: Array<EventItem & { turn: string | null }>, windows: Window[]) {
+  const selected: typeof items = [];
+  const ids = new Set<string>();
+  const perDay = new Map<string, number>();
+  const add = (item: (typeof items)[number]) => {
+    if (ids.has(item.id) || (perDay.get(item.date) || 0) >= 2) return;
+    selected.push(item); ids.add(item.id); perDay.set(item.date, (perDay.get(item.date) || 0) + 1);
+  };
+  for (const window of [...windows].sort((a, b) => b.strength - a.strength)) {
+    const match = items.filter((item) => !ids.has(item.id) && distance(item.date, window.date) <= 4).sort((a, b) => b.score - a.score)[0];
+    if (match) add(match);
+  }
+  for (const item of [...items].sort((a, b) => b.score - a.score || b.date.localeCompare(a.date))) {
+    if (selected.length >= TARGET_COUNT) break;
+    add(item);
+  }
+  return selected.slice(0, TARGET_COUNT).map(({ turn: _, ...event }) => event);
+}
+
+export async function addHistoricalNews(payload: AnalysisPayload): Promise<AnalysisPayload> {
+  const windows = windowsFor(payload.prices);
+  try {
+    const result = await provider(payload.ticker, payload.companyName, windows);
+    const existing: Headline[] = payload.events.filter((event) => event.sourceKind === "NEWS").map((event) => ({ date: event.date, title: event.title, source: event.source, url: event.url }));
+    const news = select(candidates(payload, [...result.items, ...existing], windows), windows);
+    if (!news.length) return payload;
+    const events = [...payload.events.filter((event) => event.sourceKind !== "NEWS"), ...news]
+      .sort((a, b) => b.score - a.score || b.date.localeCompare(a.date))
+      .map((event, index) => ({ ...event, rank: index + 1 }));
+    const warnings = payload.warnings.filter((warning) => !warning.includes("Google News RSS was temporarily unavailable"));
+    if (result.fallback) warnings.push(`${result.label} is active because historical Google News windows were unavailable.`);
+    return {
+      ...payload,
+      events,
+      warnings,
+      sources: { ...payload.sources, news: { status: "live", label: result.label, records: result.items.length } },
+      summary: { ...payload.summary, keyEventCount: events.length },
+    };
+  } catch {
+    return payload;
+  }
+}

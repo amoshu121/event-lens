@@ -250,7 +250,7 @@ export default function StockEventDashboardV2() {
 
           <section className="v2-newsroom">
             <div className="v2-section-heading">
-              <div><p className="eyebrow">03 · NEWS EVIDENCE</p><h2>Headlines worth opening</h2><p>News appears independently on the chart—even when a filing happened on the same date. Select a story to measure its market response above.</p></div>
+              <div><p className="eyebrow">03 · NEWS EVIDENCE</p><h2>Headlines worth opening</h2><p>Headlines are sampled across the full year around significant price moves. No more than two are retained for the same date; select one to measure its market response above.</p></div>
               <span>{news.length} ranked stories</span>
             </div>
             <div className="v2-news-grid">
