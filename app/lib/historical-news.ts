@@ -2,9 +2,13 @@ import type { AnalysisPayload, EventImpact, EventItem, PricePoint } from "../typ
 
 type Window = { date: string; start: string; end: string; strength: number };
 type Headline = { date: string; title: string; source: string; url: string; turn?: string };
-type ProviderResult = { items: Headline[]; label: string; fallback: boolean };
+type ProviderMode = "live" | "cached" | "recent";
+type ProviderResult = { items: Headline[]; label: string; mode: ProviderMode };
+type StoredNews = { items: Headline[]; expiresAt: number };
 
 const TARGET_COUNT = 8;
+const HISTORICAL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const memoryNewsCache = new Map<string, StoredNews>();
 
 function round(value: number, digits = 2) {
   const factor = 10 ** digits;
@@ -19,6 +23,56 @@ function offset(date: string, days: number) {
   const value = new Date(`${date}T12:00:00Z`);
   value.setUTCDate(value.getUTCDate() + days);
   return value.toISOString().slice(0, 10);
+}
+
+function hasHistoricalCoverage(items: Headline[]) {
+  const dates = [...new Set(items.map((item) => item.date).filter(Boolean))].sort();
+  return dates.length >= 4 && distance(dates[0], dates.at(-1) || dates[0]) >= 60;
+}
+
+function newsCacheRequest(ticker: string) {
+  return new Request(`https://event-lens-stocks.amoshu250.chatgpt.site/__internal/news-cache/${encodeURIComponent(ticker)}`);
+}
+
+function edgeNewsCache() {
+  const cacheStorage = (globalThis as typeof globalThis & { caches?: CacheStorage & { default?: Cache } }).caches;
+  return cacheStorage?.default;
+}
+
+async function readCachedNews(ticker: string): Promise<ProviderResult | null> {
+  const memory = memoryNewsCache.get(ticker);
+  if (memory && memory.expiresAt > Date.now() && memory.items.length) {
+    return { items: memory.items, label: "Google News RSS - cached historical coverage", mode: "cached" };
+  }
+  try {
+    const response = await edgeNewsCache()?.match(newsCacheRequest(ticker));
+    if (!response) return null;
+    const stored = await response.json() as StoredNews;
+    if (!stored.items?.length || stored.expiresAt <= Date.now()) return null;
+    memoryNewsCache.set(ticker, stored);
+    return { items: stored.items, label: "Google News RSS - cached historical coverage", mode: "cached" };
+  } catch {
+    return null;
+  }
+}
+
+async function writeCachedNews(ticker: string, items: Headline[]) {
+  if (!items.length) return;
+  const stored: StoredNews = { items, expiresAt: Date.now() + HISTORICAL_CACHE_TTL_MS };
+  memoryNewsCache.set(ticker, stored);
+  try {
+    await edgeNewsCache()?.put(
+      newsCacheRequest(ticker),
+      new Response(JSON.stringify(stored), {
+        headers: {
+          "Cache-Control": `public, max-age=${HISTORICAL_CACHE_TTL_MS / 1000}`,
+          "Content-Type": "application/json",
+        },
+      }),
+    );
+  } catch {
+    // Local previews and some runtimes do not expose the Workers Cache API.
+  }
 }
 
 function normalize(value: string) {
@@ -110,9 +164,15 @@ function parseRss(xml: string, defaultSource: string, turn?: string): Headline[]
 
 async function fetchXml(url: string) {
   const response = await fetch(url, {
-    headers: { Accept: "application/rss+xml, application/xml, text/xml", "User-Agent": "Mozilla/5.0 (compatible; EventLens/1.0)" },
-    signal: AbortSignal.timeout(12_000),
-  });
+    headers: {
+      Accept: "application/rss+xml, application/xml, text/xml",
+      "Accept-Language": "en-US,en;q=0.9",
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/136.0 Safari/537.36",
+    },
+    redirect: "follow",
+    signal: AbortSignal.timeout(8_000),
+    cf: { cacheEverything: true, cacheTtl: 21_600 },
+  } as RequestInit & { cf: { cacheEverything: boolean; cacheTtl: number } });
   if (!response.ok) throw new Error(`${response.status} from ${new URL(url).hostname}`);
   return response.text();
 }
@@ -127,28 +187,55 @@ async function googleWindow(ticker: string, name: string, window: Window) {
   return parseRss(xml, "Google News", window.date);
 }
 
+async function googlePeriod(ticker: string, name: string, windows: Window[]) {
+  const ordered = [...windows].sort((left, right) => left.start.localeCompare(right.start));
+  const query = encodeURIComponent(`(${ticker} OR "${companyName(name)}") stock after:${ordered[0].start} before:${ordered.at(-1)?.end}`);
+  const xml = await fetchXml(`https://news.google.com/rss/search?q=${query}&hl=en-US&gl=US&ceid=US%3Aen`);
+  return parseRss(xml, "Google News");
+}
+
 async function googleHistory(ticker: string, name: string, windows: Window[]): Promise<ProviderResult> {
-  const items: Headline[] = [];
+  const broad = await googlePeriod(ticker, name, windows).catch(() => [] as Headline[]);
+  if (hasHistoricalCoverage(broad)) {
+    return { items: broad, label: "Google News RSS - historical coverage", mode: "live" };
+  }
+
+  const items: Headline[] = [...broad];
   for (let index = 0; index < windows.length; index += 3) {
     const batch = windows.slice(index, index + 3);
     const results = await Promise.allSettled(batch.map((window) => googleWindow(ticker, name, window)));
     items.push(...results.flatMap((result) => result.status === "fulfilled" ? result.value : []));
   }
   if (!items.length) throw new Error("No historical Google News results");
-  return { items, label: "Google News RSS - price-move windows", fallback: false };
+  return { items, label: "Google News RSS - price-move windows", mode: "live" };
 }
 
 async function yahooRecent(ticker: string): Promise<ProviderResult> {
   const xml = await fetchXml(`https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(ticker)}&region=US&lang=en-US`);
   const items = parseRss(xml, "Yahoo Finance");
   if (!items.length) throw new Error("No Yahoo Finance news results");
-  return { items, label: "Yahoo Finance RSS - recent fallback", fallback: true };
+  return { items, label: "Yahoo Finance RSS - recent fallback", mode: "recent" };
 }
 
-async function provider(ticker: string, name: string, windows: Window[]) {
+async function provider(ticker: string, name: string, windows: Window[], existing: Headline[]) {
+  if (hasHistoricalCoverage(existing)) {
+    await writeCachedNews(ticker, existing);
+    return { items: existing, label: "Google News RSS - historical coverage", mode: "live" } satisfies ProviderResult;
+  }
+
+  const cached = await readCachedNews(ticker);
+  if (cached && hasHistoricalCoverage(cached.items)) return cached;
+
   try {
-    return await googleHistory(ticker, name, windows);
+    const live = await googleHistory(ticker, name, windows);
+    await writeCachedNews(ticker, [...live.items, ...existing]);
+    return live;
   } catch {
+    if (cached) return cached;
+    if (existing.length) {
+      await writeCachedNews(ticker, existing);
+      return { items: existing, label: "Google News RSS - available historical results", mode: "live" };
+    }
     return yahooRecent(ticker);
   }
 }
@@ -219,15 +306,16 @@ function select(items: Array<EventItem & { turn: string | null }>, windows: Wind
 export async function addHistoricalNews(payload: AnalysisPayload): Promise<AnalysisPayload> {
   const windows = windowsFor(payload.prices);
   try {
-    const result = await provider(payload.ticker, payload.companyName, windows);
     const existing: Headline[] = payload.events.filter((event) => event.sourceKind === "NEWS").map((event) => ({ date: event.date, title: event.title, source: event.source, url: event.url }));
+    const result = await provider(payload.ticker, payload.companyName, windows, existing);
     const news = select(candidates(payload, [...result.items, ...existing], windows), windows);
     if (!news.length) return payload;
     const events = [...payload.events.filter((event) => event.sourceKind !== "NEWS"), ...news]
       .sort((a, b) => b.score - a.score || b.date.localeCompare(a.date))
       .map((event, index) => ({ ...event, rank: index + 1 }));
     const warnings = payload.warnings.filter((warning) => !warning.includes("Google News RSS was temporarily unavailable"));
-    if (result.fallback) warnings.push(`${result.label} is active because historical Google News windows were unavailable.`);
+    if (result.mode === "cached") warnings.push("Live Google News was temporarily unavailable; the last successful historical coverage is shown.");
+    if (result.mode === "recent") warnings.push(`${result.label} is active because no live or cached historical Google News coverage was available.`);
     return {
       ...payload,
       events,
