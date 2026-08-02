@@ -8,13 +8,9 @@ Event Lens is an interactive research product that helps users investigate what 
 
 A user can search for a company or ticker, explore up to one year of price history, choose a date range, and click an event marker directly on the chart. Event Lens brings together a short explanation, the original source, and the stock's observed price and volume response. Its purpose is not to predict stock prices or imply causation, but to help users understand and visualize the relationship between stock price movements and relevant news, announcements, and events.
 
-## Why I designed it this way
+## Design approach
 
-When a stock moves sharply, a user usually has to jump between a price chart, a news feed, company filings, and market commentary to understand the surrounding context. Most finance products present these as separate streams. A latest-first news feed can also overrepresent recent events, repeat the same story, and leave the user to decide which headlines matter.
-
-The problem, therefore, is not a lack of information. It is turning fragmented information into a focused investigation without implying that every price move has one simple cause.
-
-I chose a **price-first approach**. The chart is the main navigation tool: the user starts from a movement, selects a nearby event, and then reviews the evidence and measured market response in one place. The central product question is: **what happened around the price moves that are worth investigating?**
+I used a **price-first approach**: relevant events are placed directly on the price timeline, making the chart the main navigation tool. Users can move from a price movement to the nearby evidence and its measured market response in one flow, while the product keeps observed association separate from causation.
 
 ## Key product decisions
 
