@@ -18,7 +18,7 @@ I chose a **price-first approach**. The chart is the main navigation tool: the u
 
 ## Key product decisions
 
-1. **Cover the full year, not just recent news.** The one-year price history is divided into eight sections, and the most notable move or reversal in each section guides the search for nearby news. This spreads attention across the period rather than allowing one busy day to dominate. These windows guide discovery; they do not claim that a nearby event caused the movement.
+1. **Cover the full year, not just recent news.** The user can divide the one-year price history into 4, 6, 8, 10, or 12 sections, with eight as the balanced default. The most notable move or reversal in each section guides the search for nearby news. This spreads attention across the period rather than allowing one busy day to dominate. These windows guide discovery; they do not claim that a nearby event caused the movement.
 
 2. **Use an evidence hierarchy.** SEC filings provide official company disclosures, company news adds timely context, and Federal Reserve releases add broader market context. Each event is clearly labelled by source so the user can judge the nature of the evidence.
 
@@ -56,6 +56,6 @@ Event Lens compares the five trading sessions before and after each potential tu
 
 ### Company news
 
-To avoid a feed dominated by certain headlines, Event Lens divides the year into eight chronological sections and uses the strongest move or reversal in each section as a news-search window. It searches the days around those windows, then removes duplicate or out-of-period stories and rejects headlines that do not clearly match the ticker, company name, or a recognised company alias. Candidates are prioritised using the type of event, their proximity to the price move, the observed stock response, and unusual trading volume. The best story near each window is considered first, and no date can contribute more than two stories. The display limit is eight stories for 4-8 windows, ten for 10 windows, and twelve for 12 windows. This creates representative coverage across the year while keeping the result focused and usable.
+To avoid a feed dominated by certain headlines, Event Lens uses the strongest move or reversal in each user-selected section as a news-search window. It searches the days around those windows, then removes duplicate or out-of-period stories and rejects headlines that do not clearly match the ticker, company name, or a recognised company alias. Candidates are prioritised using the type of event, their proximity to the price move, the observed stock response, and unusual trading volume. The best story near each window is considered first, and no date can contribute more than two stories. The display limit is eight stories for 4-8 windows, ten for 10 windows, and twelve for 12 windows. This creates representative coverage across the year while keeping the result focused and usable.
 
 Eight remains the balanced default, while the interface lets users choose 4, 6, 8, 10, or 12 sections. Fewer sections provide a faster, lighter scan; more sections search around more price moves and may take longer.

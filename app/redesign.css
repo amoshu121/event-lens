@@ -16,7 +16,6 @@
 .v2-suggestions button:hover { background: #eef5d7; }.v2-suggestions strong { color: var(--lime-dark); font: 800 12px/1.3 "Cascadia Code", Consolas, monospace; }.v2-suggestions span { overflow: hidden; color: #48504c; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .v2-quick-picks { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding-top: 20px; }
 .v2-quick-picks > span { margin-right: 4px; color: #7e8a83; font: 700 9px/1 "Cascadia Code", Consolas, monospace; letter-spacing: .12em; }.v2-quick-picks button { padding: 7px 9px; border: 1px solid #3e4944; background: transparent; color: #ccd2ce; cursor: pointer; font: 650 10px/1 "Cascadia Code", Consolas, monospace; }.v2-quick-picks button:hover,.v2-quick-picks button.active { border-color: var(--lime); color: var(--lime); }
-.v2-input-note { margin: 16px 0 0 !important; color: #859089 !important; font: 500 10px/1.45 "Cascadia Code", Consolas, monospace !important; }
 .v4-news-window-control { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, .72fr); align-items: center; gap: 8px 18px; margin-top: 20px; padding-top: 18px; border-top: 1px solid #313b36; }
 .v4-news-window-control > span { color: #aab4ae; font: 700 9px/1.3 "Cascadia Code", Consolas, monospace; letter-spacing: .12em; }
 .v4-news-window-control select { width: 100%; height: 42px; padding: 0 34px 0 12px; border: 1px solid #46514b; border-radius: 0; background: #171e1b; color: white; cursor: pointer; font: 650 10px/1 "Cascadia Code", Consolas, monospace; }

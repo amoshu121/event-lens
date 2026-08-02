@@ -183,7 +183,6 @@ export default function StockEventDashboardV2() {
             </select>
             <small>Splits the year into {newsWindowCount} sections and searches around one notable move in each. More windows may take longer.</small>
           </label>
-          <p className="v2-input-note">Autocomplete uses the SEC issuer directory. You can still enter an exact Yahoo-compatible ticker if a company is not suggested.</p>
         </div>
       </section>
 

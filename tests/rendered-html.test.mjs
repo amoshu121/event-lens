@@ -24,6 +24,7 @@ test("server-renders the redesigned Event Lens product shell", async () => {
   assert.match(html, /PRICE WINDOWS FOR NEWS SEARCH/);
   assert.match(html, /option value="8" selected/);
   assert.doesNotMatch(html, /EVENT TAPE|MEGA-CAP 20 UNIVERSE|Your site is taking shape|react-loading-skeleton|codex-preview/i);
+  assert.doesNotMatch(html, /Autocomplete uses the SEC issuer directory/);
 });
 
 test("keeps the research boundary visible", async () => {
