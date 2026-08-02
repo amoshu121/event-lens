@@ -1,6 +1,34 @@
 # Event Lens
 
-Event Lens is an interview-ready research prototype that connects one year of US stock prices with official disclosures, public news, macro context, and explicitly measured market response.
+Event Lens is a public research prototype that connects one year of US equity prices with company disclosures, company news, macro context, and measured market response.
+
+**Live demo:** https://event-lens-stocks.amoshu250.chatgpt.site/
+
+> Event Lens reports observed associations, not causal conclusions. It is a research demonstration and not investment advice.
+
+## What the product does
+
+1. Accepts a US stock ticker or company name, with SEC-based autocomplete.
+2. Displays one year of daily prices on an interactive, zoomable chart.
+3. Places SEC filings, company news, Federal Reserve events, and unmatched price turns directly on the price series.
+4. Lets the user select any event and inspect the original evidence.
+5. Calculates the event-aligned stock move, broad-market and sector-relative performance, volume surprise, surrounding price context, and a materiality score.
+6. Summarizes what happened and clearly separates association from causation.
+
+## Reasoning and approach
+
+A chronological news list does not answer the most useful research question: *which events were close to the price moves that deserve attention?* Event Lens therefore starts from the price series, identifies significant windows across the full year, and searches for evidence near those windows.
+
+The pipeline is:
+
+```text
+ticker
+  -> price, benchmark, and company metadata
+  -> significant price windows
+  -> SEC, company-news, macro, and unmatched-turn candidates
+  -> date alignment and market-impact calculation
+  -> relevance filtering, deduplication, ranking, and visualization
+```
 
 ## Product flow
 
@@ -10,7 +38,15 @@ Event Lens is an interview-ready research prototype that connects one year of US
 4. Review a dedicated impact panel with metric definitions and a plain-language interpretation.
 5. Browse news evidence separately from impact analysis; inspect official filings in a secondary disclosure table.
 
-The tool reports association, not causality, and is not investment advice.
+## Event selection
+
+- The one-year price series is divided into eight segments. The strongest move or reversal in each segment becomes a target window.
+- Finnhub company news is queried sequentially around those windows to respect rate limits. Headlines must directly match the ticker, issuer name, or an explicit brand alias.
+- At least five price windows must have historical coverage before Finnhub results are accepted.
+- Results are deduplicated, limited to two stories per date, and ranked by event type, proximity to a significant move, observed price response, and volume surprise.
+- SEC forms such as 8-K, 10-Q, and 10-K provide official company evidence.
+- Federal Reserve releases add macro context.
+- A reversal detector labels large local turns that do not have a nearby high-confidence catalyst. These remain explicitly unmatched rather than being assigned a speculative cause.
 
 ## Analysis metrics
 
@@ -23,33 +59,78 @@ The tool reports association, not causality, and is not investment advice.
 - Post-event five-day move: raw stock movement through five aligned sessions.
 - Materiality score: a relative ranking index combining source weight, response size, persistence, and volume; it is not a probability.
 
-## Event coverage
-
-- SEC EDGAR filings supply official issuer events.
-- Google News RSS supplies public headline discovery and source links.
-- The Federal Reserve monetary-policy feed supplies official macro context.
-- A price-reversal detector flags local turns when no nearby ranked disclosure or headline is matched. These are explicitly labeled as unexplained research signals, never as causal events.
-- Source quotas keep the price map and evidence sections from being dominated by one source type.
-
 ## Data sources
 
-| Layer | Source | Cost | Notes |
-| --- | --- | --- | --- |
-| Prices | Yahoo Finance chart endpoint | Free/public | Daily close and volume; no API key |
-| Filings and ticker search | SEC EDGAR | Free/official | No API key; descriptive user agent required |
-| Company news | Google News RSS | Free/public | Headline discovery; original publishers retain their content |
-| Macro | Federal Reserve monetary-policy RSS | Free/official | FOMC statements and related releases |
-| Benchmarks | SPY and selected SPDR sector ETFs | Free/public | Used for market- and sector-relative context |
+| Layer | Primary source | Resilience and use |
+| --- | --- | --- |
+| Prices and volume | Yahoo Finance chart endpoint | Two Yahoo hosts are attempted; six-hour in-memory cache |
+| Filings and search | SEC EDGAR | Official submissions and issuer directory |
+| Company news | Finnhub Company News | Price-window queries, company-title validation, six-hour fresh cache, 30-day stale cache |
+| News fallbacks | Google News RSS, then Yahoo Finance RSS | Bounded historical fallback, followed by an honestly labeled recent-only fallback |
+| Macro context | Federal Reserve monetary-policy RSS | Official FOMC and monetary-policy releases |
+| Benchmarks | SPY and selected SPDR sector ETFs | Broad-market and sector-relative calculations |
+
+## Reliability choices
+
+- Provider requests use explicit timeouts and bounded fallback paths.
+- Finnhub requests are rate-limited and retried once after a 429 response.
+- Historical news is cached for fast repeat analysis and retained as stale coverage during temporary provider outages.
+- Cache keys and client versions are changed when response semantics change, preventing stale results from crossing deployments.
+- Source labels in the UI reveal whether the result is live, cached, historical fallback, or recent-only fallback.
+- Every selected event is aligned to a real trading session before metrics are shown.
+
+## Technology
+
+- Next.js 16, React 19, TypeScript, and vinext
+- Cloudflare Workers-compatible server output
+- Server-side provider orchestration and caching
+- Responsive SVG price chart with accessible event markers
 
 ## Run locally
 
+Requirements: Node.js 22.13 or newer and a Finnhub API key.
+
 ```bash
 npm install
+cp .env.example .env.local
 npm run dev
 ```
 
-For production, set `SEC_USER_AGENT` to a descriptive application name and monitored contact address, add durable caching, and review each provider’s current terms and rate limits.
+Set the following values in `.env.local`:
 
-## Validation set
+```dotenv
+FINNHUB_API_KEY=your_key_here
+SEC_USER_AGENT=StockEventLens/1.0 your_email@example.com
+```
 
-Cross-sector regression uses `AAPL`, `TSLA`, and `JPM`, plus autocomplete checks such as `A` → `AAPL`, `AVGO`, `AMD`, and `AMZN`.
+Never commit `.env.local`. The repository includes only `.env.example`.
+
+## Validation
+
+```bash
+npm run lint
+npx tsc --noEmit
+npm test
+```
+
+The automated suite covers rendering, stale-response prevention, news-provider ordering, caching behavior, historical coverage, ticker relevance, event reconciliation, and character-encoding regressions. The deployed application was also tested with both Quick Pick and non-Quick Pick tickers, including AAPL, KO, IBM, GOOGL, and AMD.
+
+## Project structure
+
+```text
+app/
+  api/                     API routes for analysis and ticker search
+  components/              Interactive chart
+  lib/                     Data acquisition, event selection, and impact logic
+  StockEventDashboardV2.tsx Product UI
+tests/                     Regression and resilience tests
+docs/                      Delivery write-up
+```
+
+## Limitations
+
+- News discovery quality depends on third-party provider coverage and licensing.
+- Event proximity and abnormal returns show association, not proof of causation.
+- Unclassified tickers use SPY when a sector ETF is not configured.
+- The first uncached analysis for a ticker can take approximately 10 to 15 seconds because historical news calls are deliberately rate-limited.
+- This prototype uses public endpoints and should receive provider-term, monitoring, and observability review before commercial use.
