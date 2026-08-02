@@ -21,6 +21,8 @@ test("server-renders the redesigned Event Lens product shell", async () => {
   assert.match(html, /<title>Event Lens .* Stock Price &amp; Event Intelligence<\/title>/i);
   assert.match(html, /Click the move/);
   assert.match(html, /COMPANY NAME OR US TICKER/);
+  assert.match(html, /PRICE WINDOWS FOR NEWS SEARCH/);
+  assert.match(html, /option value="8" selected/);
   assert.doesNotMatch(html, /EVENT TAPE|MEGA-CAP 20 UNIVERSE|Your site is taking shape|react-loading-skeleton|codex-preview/i);
 });
 

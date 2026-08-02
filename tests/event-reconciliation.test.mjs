@@ -4,7 +4,7 @@ import test from "node:test";
 
 test("matches catalysts before generating unmatched turning-point signals", async () => {
   const analysis = await readFile(new URL("../app/lib/analysis.ts", import.meta.url), "utf8");
-  const newsStep = analysis.indexOf("addHistoricalNews(raw)");
+  const newsStep = analysis.indexOf("addHistoricalNews(raw, newsWindowCount)");
   const overlayStep = analysis.indexOf("addEventOverlays(withNews)");
 
   assert.ok(newsStep >= 0, "historical news should be added to the raw event set");

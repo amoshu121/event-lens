@@ -2,6 +2,7 @@ import { analyzeTicker as runAnalysis, normalizeTicker } from "./analysis-engine
 import { addEventOverlays } from "./event-overlays";
 import { addHistoricalNews } from "./historical-news";
 import { enrichEventImpacts } from "./market-impact";
+import { DEFAULT_NEWS_WINDOW_COUNT, type NewsWindowCount } from "./news-window-options";
 import type { AnalysisPayload, EventItem } from "../types";
 
 const nativeFetch = globalThis.fetch.bind(globalThis);
@@ -76,10 +77,10 @@ function removeMatchedSignals(payload: AnalysisPayload) {
 
 export { normalizeTicker };
 
-export async function analyzeTicker(input: string): Promise<AnalysisPayload> {
+export async function analyzeTicker(input: string, newsWindowCount: NewsWindowCount = DEFAULT_NEWS_WINDOW_COUNT): Promise<AnalysisPayload> {
   installProviderFetchPolicy();
   const raw = withDeduplicatedEvents(await runAnalysis(input));
-  const withNews = withDeduplicatedEvents(await addHistoricalNews(raw));
+  const withNews = withDeduplicatedEvents(await addHistoricalNews(raw, newsWindowCount));
   const withOverlays = await addEventOverlays(withNews);
   return enrichEventImpacts(removeMatchedSignals(withOverlays));
 }

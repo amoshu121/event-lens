@@ -8,7 +8,8 @@ test("keeps fresh and stale historical coverage during provider outages", async 
   assert.match(news, /FRESH_CACHE_TTL_MS = 6 \* 60 \* 60 \* 1000/);
   assert.match(news, /STALE_CACHE_TTL_MS = 30 \* 24 \* 60 \* 60 \* 1000/);
   assert.match(news, /edgeNewsCache\(\)\?\.put/);
-  assert.match(news, /readCachedNews\(ticker, true\)/);
+  assert.match(news, /readCachedNews\(ticker, targetCount, true\)/);
+  assert.match(news, /newsCacheKey\(ticker, targetCount\)/);
   assert.match(news, /Finnhub Company News - cached historical coverage/);
   assert.match(news, /if \(staleCached && hasHistoricalCoverage\(staleCached\.items\)\) return staleCached/);
 });
@@ -22,7 +23,7 @@ test("uses Finnhub company news around each significant price window", async () 
   assert.match(news, /if \(index > 0\) await delay\(1_050\)/);
   assert.match(news, /await delay\(1_500\)/);
   assert.match(news, /hasHistoricalCoverage\(matched\)/);
-  assert.match(news, /hasPriceWindowCoverage\(matched\)/);
+  assert.match(news, /hasPriceWindowCoverage\(matched, targetCount\)/);
   assert.match(news, /headlineMatchesCompany\(ticker, name, headline\)/);
 });
 
@@ -39,6 +40,20 @@ test("uses Finnhub, then one bounded Google request, then recent-only Yahoo", as
   assert.doesNotMatch(news, /feed2json\.org/);
   assert.match(news, /Google News RSS - historical fallback/);
   assert.match(news, /Yahoo Finance RSS - recent fallback/);
+});
+
+test("makes the number of price windows user configurable end to end", async () => {
+  const options = await readFile(new URL("../app/lib/news-window-options.ts", import.meta.url), "utf8");
+  const dashboard = await readFile(new URL("../app/StockEventDashboardV2.tsx", import.meta.url), "utf8");
+  const route = await readFile(new URL("../app/api/analyze/route.ts", import.meta.url), "utf8");
+  const analysis = await readFile(new URL("../app/lib/analysis.ts", import.meta.url), "utf8");
+
+  assert.match(options, /NEWS_WINDOW_OPTIONS = \[4, 6, 8, 10, 12\]/);
+  assert.match(options, /DEFAULT_NEWS_WINDOW_COUNT[^=]*= 8/);
+  assert.match(dashboard, /PRICE WINDOWS FOR NEWS SEARCH/);
+  assert.match(dashboard, /newsWindows=\$\{newsWindowCount\}/);
+  assert.match(route, /normalizeNewsWindowCount\(url\.searchParams\.get\("newsWindows"\)\)/);
+  assert.match(analysis, /addHistoricalNews\(raw, newsWindowCount\)/);
 });
 
 test("documents the server-only Finnhub variable without a real credential", async () => {

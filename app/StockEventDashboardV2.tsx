@@ -11,10 +11,15 @@ import {
   sourceName,
   tone,
 } from "./lib/client-utils";
+import {
+  DEFAULT_NEWS_WINDOW_COUNT,
+  NEWS_WINDOW_OPTIONS,
+  type NewsWindowCount,
+} from "./lib/news-window-options";
 import type { AnalysisPayload, EventItem, TickerSuggestion } from "./types";
 
 const QUICK_PICKS = ["AAPL", "NVDA", "MSFT", "TSLA", "JPM"];
-const ANALYSIS_API_VERSION = "2026-08-02-finnhub-v2";
+const ANALYSIS_API_VERSION = "2026-08-02-news-windows-v1";
 
 function AnalysisMetric({ label, value, detail, valueTone = "" }: { label: string; value: string; detail: string; valueTone?: string }) {
   return <div className="v2-analysis-metric"><span>{label}</span><strong className={valueTone}>{value}</strong><p>{detail}</p></div>;
@@ -39,6 +44,7 @@ export default function StockEventDashboardV2() {
   const [suggestions, setSuggestions] = useState<TickerSuggestion[]>([]);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [chartRange, setChartRange] = useState<ChartRange>("1Y");
+  const [newsWindowCount, setNewsWindowCount] = useState<NewsWindowCount>(DEFAULT_NEWS_WINDOW_COUNT);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -46,7 +52,7 @@ export default function StockEventDashboardV2() {
     const controller = new AbortController();
     setLoading(true);
     setError("");
-    fetch(`/api/analyze?ticker=${encodeURIComponent(activeTicker)}&clientVersion=${ANALYSIS_API_VERSION}`, {
+    fetch(`/api/analyze?ticker=${encodeURIComponent(activeTicker)}&newsWindows=${newsWindowCount}&clientVersion=${ANALYSIS_API_VERSION}`, {
       signal: controller.signal,
       cache: "no-store",
       headers: { "Cache-Control": "no-cache" },
@@ -71,7 +77,7 @@ export default function StockEventDashboardV2() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [activeTicker]);
+  }, [activeTicker, newsWindowCount]);
 
   useEffect(() => {
     const cleaned = query.trim();
@@ -167,6 +173,15 @@ export default function StockEventDashboardV2() {
             ) : null}
           </form>
           <div className="v2-quick-picks"><span>QUICK PICKS</span>{QUICK_PICKS.map((ticker) => <button key={ticker} className={activeTicker === ticker ? "active" : ""} onClick={() => runTicker(ticker)}>{ticker}</button>)}</div>
+          <label className="v4-news-window-control">
+            <span>PRICE WINDOWS FOR NEWS SEARCH</span>
+            <select value={newsWindowCount} disabled={loading} onChange={(event) => setNewsWindowCount(Number(event.target.value) as NewsWindowCount)}>
+              {NEWS_WINDOW_OPTIONS.map((count) => (
+                <option key={count} value={count}>{count} windows{count === DEFAULT_NEWS_WINDOW_COUNT ? " · balanced (default)" : count === 4 ? " · faster" : count === 12 ? " · broader" : ""}</option>
+              ))}
+            </select>
+            <small>Splits the year into {newsWindowCount} sections and searches around one notable move in each. More windows may take longer.</small>
+          </label>
           <p className="v2-input-note">Autocomplete uses the SEC issuer directory. You can still enter an exact Yahoo-compatible ticker if a company is not suggested.</p>
         </div>
       </section>

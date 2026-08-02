@@ -1,4 +1,5 @@
 import { analyzeTicker } from "../../lib/analysis";
+import { normalizeNewsWindowCount } from "../../lib/news-window-options";
 
 const FRESH_RESPONSE_HEADERS = {
   "Cache-Control": "private, no-store, no-cache, max-age=0, must-revalidate",
@@ -11,8 +12,9 @@ const FRESH_RESPONSE_HEADERS = {
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const ticker = url.searchParams.get("ticker") || "AAPL";
+  const newsWindowCount = normalizeNewsWindowCount(url.searchParams.get("newsWindows"));
   try {
-    const payload = await analyzeTicker(ticker);
+    const payload = await analyzeTicker(ticker, newsWindowCount);
     return Response.json(payload, { headers: FRESH_RESPONSE_HEADERS });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to analyze this ticker.";

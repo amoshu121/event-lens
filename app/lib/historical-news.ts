@@ -1,5 +1,6 @@
 import type { AnalysisPayload, EventImpact, EventItem, PricePoint } from "../types";
 import { HISTORICAL_NEWS_ARCHIVE } from "./historical-news-archive";
+import { DEFAULT_NEWS_WINDOW_COUNT, type NewsWindowCount } from "./news-window-options";
 
 type Window = { date: string; start: string; end: string; strength: number };
 type Headline = { date: string; title: string; source: string; url: string; turn?: string; tickerMatched?: boolean };
@@ -8,8 +9,8 @@ type ProviderResult = { items: Headline[]; label: string; mode: ProviderMode };
 type StoredNews = { items: Headline[]; label: string; freshUntil: number; staleUntil: number };
 type FinnhubArticle = { datetime?: number; headline?: string; source?: string; url?: string };
 
-const TARGET_COUNT = 8;
 const FRESH_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const MAX_NEWS_ITEMS = 8;
 const STALE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const memoryNewsCache = new Map<string, StoredNews>();
 
@@ -33,12 +34,17 @@ function hasHistoricalCoverage(items: Headline[]) {
   return dates.length >= 4 && distance(dates[0], dates.at(-1) || dates[0]) >= 120;
 }
 
-function hasPriceWindowCoverage(items: Headline[]) {
-  return new Set(items.map((item) => item.turn).filter(Boolean)).size >= 5;
+function hasPriceWindowCoverage(items: Headline[], targetCount: NewsWindowCount) {
+  const minimumCoveredWindows = Math.max(3, Math.ceil(targetCount * 0.625));
+  return new Set(items.map((item) => item.turn).filter(Boolean)).size >= minimumCoveredWindows;
 }
 
-function newsCacheRequest(ticker: string) {
-  return new Request(`https://event-lens-stocks.amoshu250.chatgpt.site/__internal/news-cache/v4/${encodeURIComponent(ticker)}`);
+function newsCacheKey(ticker: string, targetCount: NewsWindowCount) {
+  return `${ticker}:${targetCount}`;
+}
+
+function newsCacheRequest(ticker: string, targetCount: NewsWindowCount) {
+  return new Request(`https://event-lens-stocks.amoshu250.chatgpt.site/__internal/news-cache/v5/${targetCount}/${encodeURIComponent(ticker)}`);
 }
 
 function edgeNewsCache() {
@@ -50,18 +56,19 @@ function cachedResult(stored: StoredNews): ProviderResult {
   return { items: stored.items, label: stored.label, mode: "cached" };
 }
 
-async function readCachedNews(ticker: string, allowStale = false): Promise<ProviderResult | null> {
+async function readCachedNews(ticker: string, targetCount: NewsWindowCount, allowStale = false): Promise<ProviderResult | null> {
   const now = Date.now();
-  const memory = memoryNewsCache.get(ticker);
+  const key = newsCacheKey(ticker, targetCount);
+  const memory = memoryNewsCache.get(key);
   if (memory && memory.items.length && (memory.freshUntil > now || (allowStale && memory.staleUntil > now))) {
     return cachedResult(memory);
   }
   try {
-    const response = await edgeNewsCache()?.match(newsCacheRequest(ticker));
+    const response = await edgeNewsCache()?.match(newsCacheRequest(ticker, targetCount));
     if (!response) return null;
     const stored = await response.json() as StoredNews;
     if (!stored.items?.length || (!allowStale && stored.freshUntil <= now) || stored.staleUntil <= now) return null;
-    memoryNewsCache.set(ticker, stored);
+    memoryNewsCache.set(key, stored);
     return cachedResult(stored);
   } catch {
     return null;
@@ -74,7 +81,7 @@ function cachedLabel(label: string) {
   return `${label} - cached historical coverage`;
 }
 
-async function writeCachedNews(ticker: string, items: Headline[], label: string) {
+async function writeCachedNews(ticker: string, targetCount: NewsWindowCount, items: Headline[], label: string) {
   if (!items.length) return;
   const now = Date.now();
   const stored: StoredNews = {
@@ -83,10 +90,10 @@ async function writeCachedNews(ticker: string, items: Headline[], label: string)
     freshUntil: now + FRESH_CACHE_TTL_MS,
     staleUntil: now + STALE_CACHE_TTL_MS,
   };
-  memoryNewsCache.set(ticker, stored);
+  memoryNewsCache.set(newsCacheKey(ticker, targetCount), stored);
   try {
     await edgeNewsCache()?.put(
-      newsCacheRequest(ticker),
+      newsCacheRequest(ticker, targetCount),
       new Response(JSON.stringify(stored), {
         headers: {
           "Cache-Control": `public, max-age=${STALE_CACHE_TTL_MS / 1000}`,
@@ -145,11 +152,11 @@ function strength(prices: PricePoint[], index: number) {
   return day * 2.5 + reversal + volume;
 }
 
-function windowsFor(prices: PricePoint[]) {
+function windowsFor(prices: PricePoint[], targetCount: NewsWindowCount) {
   const windows: Window[] = [];
-  for (let segment = 0; segment < TARGET_COUNT; segment += 1) {
-    const from = Math.max(5, Math.floor((prices.length * segment) / TARGET_COUNT));
-    const to = Math.min(prices.length - 6, Math.floor((prices.length * (segment + 1)) / TARGET_COUNT) - 1);
+  for (let segment = 0; segment < targetCount; segment += 1) {
+    const from = Math.max(5, Math.floor((prices.length * segment) / targetCount));
+    const to = Math.min(prices.length - 6, Math.floor((prices.length * (segment + 1)) / targetCount) - 1);
     let best = from;
     for (let index = from + 1; index <= to; index += 1) {
       if (strength(prices, index) > strength(prices, best)) best = index;
@@ -277,7 +284,7 @@ async function finnhubHistory(ticker: string, windows: Window[]): Promise<Provid
     }
   }
   if (!items.length) throw new Error("No Finnhub company news results");
-  return { items, label: "Finnhub Company News - price-move windows", mode: "finnhub" };
+  return { items, label: `Finnhub Company News - ${windows.length} price-move windows`, mode: "finnhub" };
 }
 
 async function googlePeriod(ticker: string, name: string, windows: Window[]) {
@@ -299,18 +306,18 @@ async function yahooRecent(ticker: string): Promise<ProviderResult> {
   return { items, label: "Yahoo Finance RSS - recent fallback", mode: "recent" };
 }
 
-async function provider(ticker: string, name: string, windows: Window[], existing: Headline[]) {
-  const freshCached = await readCachedNews(ticker);
+async function provider(ticker: string, name: string, windows: Window[], existing: Headline[], targetCount: NewsWindowCount) {
+  const freshCached = await readCachedNews(ticker, targetCount);
   if (freshCached && hasHistoricalCoverage(freshCached.items)) return freshCached;
 
   try {
     const primary = await finnhubHistory(ticker, windows);
     const matched = primary.items.filter((headline) => headlineMatchesCompany(ticker, name, headline));
-    if (!hasHistoricalCoverage(matched) || !hasPriceWindowCoverage(matched)) throw new Error("Finnhub coverage was too narrow");
-    await writeCachedNews(ticker, matched, primary.label);
+    if (!hasHistoricalCoverage(matched) || !hasPriceWindowCoverage(matched, targetCount)) throw new Error("Finnhub coverage was too narrow");
+    await writeCachedNews(ticker, targetCount, matched, primary.label);
     return { ...primary, items: matched };
   } catch {
-    const staleCached = await readCachedNews(ticker, true);
+    const staleCached = await readCachedNews(ticker, targetCount, true);
     if (staleCached && hasHistoricalCoverage(staleCached.items)) return staleCached;
   }
 
@@ -320,13 +327,13 @@ async function provider(ticker: string, name: string, windows: Window[], existin
   }
 
   if (hasHistoricalCoverage(existing)) {
-    await writeCachedNews(ticker, existing, "Available historical news");
+    await writeCachedNews(ticker, targetCount, existing, "Available historical news");
     return { items: existing, label: "Available historical news", mode: "google" } satisfies ProviderResult;
   }
 
   try {
     const fallback = await googleHistory(ticker, name, windows);
-    await writeCachedNews(ticker, [...fallback.items, ...existing], fallback.label);
+    await writeCachedNews(ticker, targetCount, [...fallback.items, ...existing], fallback.label);
     return fallback;
   } catch {
     if (existing.length) return { items: existing, label: "Available historical news", mode: "google" };
@@ -372,8 +379,9 @@ function candidates(payload: AnalysisPayload, headlines: Headline[], windows: Wi
   });
 }
 
-function select(items: Array<EventItem & { turn: string | null }>, windows: Window[]) {
+function select(items: Array<EventItem & { turn: string | null }>, windows: Window[], targetCount: NewsWindowCount) {
   const selected: typeof items = [];
+  const selectionLimit = Math.min(MAX_NEWS_ITEMS, targetCount);
   const ids = new Set<string>();
   const perDay = new Map<string, number>();
   const add = (item: (typeof items)[number]) => {
@@ -381,22 +389,23 @@ function select(items: Array<EventItem & { turn: string | null }>, windows: Wind
     selected.push(item); ids.add(item.id); perDay.set(item.date, (perDay.get(item.date) || 0) + 1);
   };
   for (const window of [...windows].sort((a, b) => b.strength - a.strength)) {
+    if (selected.length >= selectionLimit) break;
     const match = items.filter((item) => !ids.has(item.id) && distance(item.date, window.date) <= 4).sort((a, b) => b.score - a.score)[0];
     if (match) add(match);
   }
   for (const item of [...items].sort((a, b) => b.score - a.score || b.date.localeCompare(a.date))) {
-    if (selected.length >= TARGET_COUNT) break;
+    if (selected.length >= selectionLimit) break;
     add(item);
   }
-  return selected.slice(0, TARGET_COUNT).map(({ turn: _, ...event }) => event);
+  return selected.slice(0, selectionLimit).map(({ turn: _, ...event }) => event);
 }
 
-export async function addHistoricalNews(payload: AnalysisPayload): Promise<AnalysisPayload> {
-  const windows = windowsFor(payload.prices);
+export async function addHistoricalNews(payload: AnalysisPayload, targetCount: NewsWindowCount = DEFAULT_NEWS_WINDOW_COUNT): Promise<AnalysisPayload> {
+  const windows = windowsFor(payload.prices, targetCount);
   try {
     const existing: Headline[] = payload.events.filter((event) => event.sourceKind === "NEWS").map((event) => ({ date: event.date, title: event.title, source: event.source, url: event.url }));
-    const result = await provider(payload.ticker, payload.companyName, windows, existing);
-    const news = select(candidates(payload, [...result.items, ...existing], windows), windows);
+    const result = await provider(payload.ticker, payload.companyName, windows, existing, targetCount);
+    const news = select(candidates(payload, [...result.items, ...existing], windows), windows, targetCount);
     if (!news.length) return payload;
     const events = [...payload.events.filter((event) => event.sourceKind !== "NEWS"), ...news]
       .sort((a, b) => b.score - a.score || b.date.localeCompare(a.date))

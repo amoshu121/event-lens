@@ -1,79 +1,61 @@
 # Event Lens
 
-## Technical interview deliverable - brief write-up
-
 **Live demo:** https://event-lens-stocks.amoshu250.chatgpt.site/
 
-### Deliverable
+## What I built
 
-Event Lens is an interactive US equity research prototype that connects one year of daily price action with SEC filings, company news, Federal Reserve releases, and measured market response. A user can search for a US ticker or company, explore the price series, and select an event directly on the chart to inspect its original evidence and event-aligned metrics.
+Event Lens is an interactive research product that helps users investigate what happened around meaningful movements in a US stock price.
 
-The product is built around one interaction: **click the move, then read the evidence closest to it**. The selected event, source, price response, and analytical boundary are presented together rather than split across an isolated chart and a generic news feed.
+A user can search for a company or ticker, explore up to one year of price history, choose a date range, and click an event marker directly on the chart. Event Lens brings together a short explanation, the original source, and the stock's observed price and volume response. Its purpose is not to predict stock prices or imply causation, but to help users understand and visualize the relationship between stock price movements and relevant news, announcements, and events.
 
-### Reasoning
+## Why I designed it this way
 
-The main problem is not a shortage of financial headlines. It is deciding which information is relevant to the moments in a full year of prices that deserve investigation. A chronological feed tends to overrepresent recent news; attaching every available headline creates noise and encourages unsupported causal explanations.
+When a stock moves sharply, a user usually has to jump between a price chart, a news feed, company filings, and market commentary to understand the surrounding context. Most finance products present these as separate streams. A latest-first news feed can also overrepresent recent events, repeat the same story, and leave the user to decide which headlines matter.
 
-I therefore chose a price-first approach. The one-year series is divided into eight chronological segments, and the strongest move or reversal in each segment becomes a target window for evidence discovery. This distributes attention across the year while keeping provider usage and chart density bounded.
+The problem, therefore, is not a lack of information. It is turning fragmented information into a focused investigation without implying that every price move has one simple cause.
 
-The system then:
+I chose a **price-first approach**. The chart is the main navigation tool: the user starts from a movement, selects a nearby event, and then reviews the evidence and measured market response in one place. The central product question is: **what happened around the price moves that are worth investigating?**
 
-1. loads the stock, SPY, sector benchmark, volume, and issuer metadata;
-2. identifies eight significant price windows across the year;
-3. collects SEC filings, company-specific news, and Federal Reserve releases;
-4. filters, deduplicates, classifies, and ranks the evidence;
-5. aligns every retained event to an actual trading session; and
-6. keeps a small number of significant unmatched reversals visible when no nearby high-confidence catalyst is found.
+## Key product decisions
 
-Unmatched turns are research prompts, not explanations. If a qualifying filing, headline, or macro event is found near a turning point, the unmatched label is removed.
+1. **Cover the full year, not just recent news.** The one-year price history is divided into eight sections, and the most notable move or reversal in each section guides the search for nearby news. This spreads attention across the period rather than allowing one busy day to dominate. These windows guide discovery; they do not claim that a nearby event caused the movement.
 
-### Data and event selection
+2. **Use an evidence hierarchy.** SEC filings provide official company disclosures, company news adds timely context, and Federal Reserve releases add broader market context. Each event is clearly labelled by source so the user can judge the nature of the evidence.
 
-- **Prices and volume:** Yahoo Finance daily closing-price and volume data for the selected stock, SPY, and a configured SPDR sector ETF.
-- **Official company evidence:** SEC EDGAR submissions, with emphasis on forms such as 8-K, 10-Q, 10-K, 6-K, and 20-F. Important 8-K items are mapped into readable event categories.
-- **Company news:** Finnhub Company News queried sequentially around the eight target windows. Headlines must directly match the ticker, issuer name, or an explicit brand alias.
-- **Coverage controls:** Finnhub results are accepted only when they cover at least four distinct dates over 120 days and at least five target windows. This prevents a recent-only result from being presented as annual coverage.
-- **News selection:** candidates are ranked using event category, proximity to a significant price window, first-session stock movement, and volume surprise. Each target window is offered its best nearby story first, no date contributes more than two stories, and the final set contains no more than eight news items.
-- **Macro context:** official Federal Reserve monetary-policy releases are added as market context, not company-specific causal claims.
-- **Unmatched signals:** a price-derived detector finds local extremes where the preceding and following five-session moves reverse direction, at least one leg exceeds 4.5%, and no ranked event is nearby.
+3. **Be selective rather than exhaustive.** Stories are prioritised by event type, closeness to an important move, and the observed price and volume response. Event Lens is designed as a curated research view, not another long news feed.
 
-The final event set is source-aware and deduplicated. Its materiality score is a heuristic ranking index for research attention - not a probability, forecast, or statistical significance measure.
+4. **Separate evidence from interpretation.** Each event links to its original source. A separate impact panel shows how the stock behaved around the event, including its return relative to the broader market and sector, trading-volume change, and price movement before and after the event.
 
-### Impact analysis
+5. **Show uncertainty instead of inventing an explanation.** If the product finds a significant reversal but no nearby high-confidence filing or news item, it marks the point as an unmatched turn. This remains a research prompt, not a causal claim. 
 
-Each event is aligned to the first trading session on or after its publication date, provided the next session is within four calendar days. The analysis includes:
+## How the product works
 
-- event-session closing price;
-- first-session raw stock return;
-- first-session and three-session return relative to SPY;
-- first-session return relative to the selected sector ETF;
-- event-session volume divided by the previous 20-session average;
-- five-session pre-event and post-event price context; and
-- a source-aware materiality score for relative ranking.
+1. The user searches by company name or US ticker.
+2. Event Lens loads the stock's price and volume history, together with market and sector comparisons.
+3. It identifies notable periods, gathers relevant disclosures, news, and macro events, then filters and places the selected evidence on the chart.
+4. The user clicks a marker to understand the event, open the original source, and review the measured response.
 
-These metrics describe observed association. Daily data cannot fully separate an event from simultaneous company, sector, market, or macro information, and the interface states this limitation explicitly.
+Quick Picks are only convenient examples; they are not the supported-stock list. Search suggestions use the SEC issuer directory, and users can also enter an exact Yahoo-compatible ticker directly. The product is therefore designed to support the broad US equity universe rather than a fixed list. 
 
-### Engineering and reliability
+## Data sources
 
-The application uses Next.js, React, TypeScript, vinext, and a Cloudflare Workers-compatible server build. All external provider calls run on the server, so the Finnhub key is not exposed to the browser.
+The prototype uses publicly accessible sources and does not require a paid market-data licence:
 
-Reliability was a meaningful part of the implementation because local and deployed provider behavior differed. Finnhub window requests are deliberately sequential and retry once after a rate-limit response. Historical news uses a six-hour fresh cache and a 30-day stale cache. If the primary path is unavailable or too narrow, the application can use a deterministic Quick Pick archive, a bounded Google News historical request, and finally an honestly labeled Yahoo recent-news fallback. Yahoo price requests use two hosts, and provider calls have explicit timeouts.
+- **Yahoo Finance:** daily stock prices and trading volume, plus SPY and sector ETF prices for comparison.
+- **SEC EDGAR:** the issuer directory used for search suggestions and official filings such as 8-K, 10-Q, and 10-K.
+- **Finnhub Company News:** company-specific headlines retrieved through its free developer access. Public Google News and Yahoo Finance RSS feeds provide fallback news coverage when needed.
+- **Federal Reserve:** official monetary-policy releases used as macroeconomic context.
 
-The final analysis response itself is not cached by the browser or CDN. This prevents old response structures and event semantics from crossing deployments, while lower-level provider data remains cached for performance and resilience. The interface also exposes whether news is live, cached, historical fallback, or recent-only fallback.
+Every selected event shows its source and, where available, links back to the original evidence. Although these sources are accessible without a paid licence for this prototype, their availability and terms still apply; a commercial version would require a formal data-licensing review.
 
-### Validation
+## How turning points and news are selected
 
-The final implementation passes the production build, TypeScript checking, linting, and 11 automated regression tests. The suite covers rendering, event reconciliation, provider ordering, cache behavior, historical breadth, ticker relevance, stale-response prevention, secret handling, and encoding quality.
+### Turning points
 
-The public deployment was also exercised with Quick Pick and arbitrary tickers, including AAPL, KO, IBM, GOOGL, and AMD. Checks covered anonymous access, multi-month news breadth, company-matched headlines, event interaction, and complete impact metrics.
+Event Lens compares the five trading sessions before and after each potential turning point. A point is retained only when the direction of the move reverses, at least one side of the move is 4.5% or greater, and the selected date is a local high or low within the surrounding nine sessions. Candidates are then ranked using the size of the reversal and any unusual trading volume. To keep the chart readable, the product displays no more than five unmatched turns and keeps them at least 14 days apart. 
 
-### Limitations and next steps
+### Company news
 
-- The current price series uses daily closing prices rather than adjusted close.
-- News is aligned by publication date, not precise market-time timestamp.
-- Event windows and market-adjusted returns do not establish causation.
-- Sector mappings are curated for the configured large-cap universe; other tickers fall back to SPY.
-- Third-party coverage and terms can change.
-- A cold ticker analysis can take approximately 10 to 15 seconds because historical news requests are rate-limited.
+To avoid a feed dominated by certain headlines, Event Lens divides the year into eight chronological sections and uses the strongest move or reversal in each section as a news-search window. It searches the days around those windows, then removes duplicate or out-of-period stories and rejects headlines that do not clearly match the ticker, company name, or a recognised company alias. Candidates are prioritised using the type of event, their proximity to the price move, the observed stock response, and unusual trading volume. The best story near each window is considered first; no date can contribute more than two stories, and no more than eight company-news items are shown. This creates representative coverage across the year while keeping the result focused and usable.
 
-With more time, I would add provider observability, adjusted-price handling, timestamp-aware event alignment, broader sector classification, licensed full-text news with an explainable semantic reranker, and a back-tested framework for evaluating event-selection precision.
+Eight remains the balanced default, while the interface lets users choose 4, 6, 8, 10, or 12 sections. Fewer sections provide a faster, lighter scan; more sections search around more price moves and may take longer.
