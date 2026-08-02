@@ -109,9 +109,6 @@
 
 .v2-dock-rank.macro { background: #7137d5; }
 .v2-dock-rank.signal { background: #262b29; }
-.v2-coverage button span.macro { color: #7137d5; }
-.v2-coverage button span.signal { color: #262b29; }
-
 @media (max-width: 840px) {
   .v3-chart-heading { align-items: stretch; }
   .v3-chart-tools { align-items: stretch; }

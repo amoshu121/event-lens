@@ -95,10 +95,6 @@ export default function StockEventDashboardV2() {
   const selectedEvent = payload?.events.find((event) => event.id === selectedId) || payload?.events[0] || null;
   const news = useMemo(() => payload?.events.filter((event) => event.sourceKind === "NEWS") || [], [payload]);
   const filings = useMemo(() => payload?.events.filter((event) => event.sourceKind === "SEC") || [], [payload]);
-  const macroAndSignals = useMemo(
-    () => payload?.events.filter((event) => event.sourceKind === "MACRO" || event.sourceKind === "SIGNAL") || [],
-    [payload],
-  );
   const windowMetrics = payload && selectedEvent
     ? eventWindowMetrics(payload.prices, selectedEvent)
     : { preFive: null, postFive: null };
@@ -237,7 +233,16 @@ export default function StockEventDashboardV2() {
                 <span className={`v2-source-chip ${selectedEvent.sourceKind.toLowerCase()}`}>{sourceName(selectedEvent)}</span>
                 <h2>What happened—and what the price did next</h2>
                 <p className="v2-narrative">{eventNarrative(selectedEvent, windowMetrics)}</p>
-                <div className="v2-analysis-boundary"><strong>Interpretation boundary</strong><span>Returns are aligned observations. They do not isolate the event from every simultaneous company, sector, or macro influence.</span></div>
+                <div className="v2-analysis-boundary">
+                  <strong>Interpretation boundary</strong>
+                  <span>
+                    {selectedEvent.sourceKind === "SIGNAL"
+                      ? "Unmatched turns are price-derived signals without a nearby high-confidence company catalyst. They do not claim a cause."
+                      : selectedEvent.sourceKind === "MACRO"
+                        ? "Macro markers provide market context. They do not imply that the release caused this stock move."
+                        : "Returns are aligned observations. They do not isolate the event from every simultaneous company, sector, or macro influence."}
+                  </span>
+                </div>
               </div>
               <div className="v2-metric-grid">
                 <AnalysisMetric label="EVENT CLOSE" value={money(selectedEvent.impact.priceOnEvent, payload.currency)} detail="Closing price on the first trading session on or after the event date." />
@@ -278,13 +283,6 @@ export default function StockEventDashboardV2() {
                 {filings.slice(0, 7).map((event) => <div key={event.id} className={event.id === selectedId ? "selected" : ""}><time>{event.date}</time><span>{event.form || event.category}</span><button onClick={() => chooseEvent(event, true)}>{event.title}</button><a href={event.url} target="_blank" rel="noreferrer">→</a></div>)}
               </div>
             </div>
-            <aside className="v2-coverage">
-              <p className="eyebrow">COVERAGE NOTES</p>
-              <h2>What fills the gaps?</h2>
-              <p>Official Federal Reserve releases add macro context. Price-derived turning points flag large reversals when no nearby ranked filing or news item explains them.</p>
-              <div>{macroAndSignals.map((event) => <button key={event.id} onClick={() => chooseEvent(event, true)}><span className={event.sourceKind.toLowerCase()}>{event.sourceKind}</span><strong>{event.title}</strong><small>{event.date}</small></button>)}</div>
-              <p className="v2-caution">An unmatched turn is deliberately not labeled as a causal event, but its return, benchmark, sector, and volume metrics are still fully calculated.</p>
-            </aside>
           </section>
 
           <section className="v2-provenance">
