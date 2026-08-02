@@ -47,11 +47,14 @@ test("makes the number of price windows user configurable end to end", async () 
   const dashboard = await readFile(new URL("../app/StockEventDashboardV2.tsx", import.meta.url), "utf8");
   const route = await readFile(new URL("../app/api/analyze/route.ts", import.meta.url), "utf8");
   const analysis = await readFile(new URL("../app/lib/analysis.ts", import.meta.url), "utf8");
+  const news = await readFile(new URL("../app/lib/historical-news.ts", import.meta.url), "utf8");
 
   assert.match(options, /NEWS_WINDOW_OPTIONS = \[4, 6, 8, 10, 12\]/);
   assert.match(options, /DEFAULT_NEWS_WINDOW_COUNT[^=]*= 8/);
   assert.match(dashboard, /PRICE WINDOWS FOR NEWS SEARCH/);
   assert.match(dashboard, /newsWindows=\$\{newsWindowCount\}/);
+  assert.match(dashboard, /newsDisplayLimit = Math\.max\(DEFAULT_NEWS_WINDOW_COUNT, newsWindowCount\)/);
+  assert.match(news, /selectionLimit = Math\.max\(MIN_NEWS_ITEMS, targetCount\)/);
   assert.match(route, /normalizeNewsWindowCount\(url\.searchParams\.get\("newsWindows"\)\)/);
   assert.match(analysis, /addHistoricalNews\(raw, newsWindowCount\)/);
 });

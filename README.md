@@ -43,7 +43,7 @@ ticker
 - The user can divide the one-year price series into 4, 6, 8, 10, or 12 segments; eight is the balanced default. The strongest move or reversal in each segment becomes a target window.
 - Finnhub company news is queried sequentially around the selected number of windows to respect rate limits. Headlines must directly match the ticker, issuer name, or an explicit brand alias.
 - The minimum accepted historical coverage scales with the selected number of windows, preventing narrow recent-only results from being presented as annual coverage.
-- Results are deduplicated, limited to two stories per date and eight stories overall, and ranked by event type, proximity to a significant move, observed price response, and volume surprise.
+- Results are deduplicated, limited to two stories per date, and ranked by event type, proximity to a significant move, observed price response, and volume surprise. The display limit is eight stories for 4-8 windows, ten for 10 windows, and twelve for 12 windows.
 - SEC forms such as 8-K, 10-Q, and 10-K provide official company evidence.
 - Federal Reserve releases add macro context.
 - A reversal detector labels large local turns that do not have a nearby high-confidence catalyst. These remain explicitly unmatched rather than being assigned a speculative cause.

@@ -10,7 +10,7 @@ type StoredNews = { items: Headline[]; label: string; freshUntil: number; staleU
 type FinnhubArticle = { datetime?: number; headline?: string; source?: string; url?: string };
 
 const FRESH_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const MAX_NEWS_ITEMS = 8;
+const MIN_NEWS_ITEMS = 8;
 const STALE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const memoryNewsCache = new Map<string, StoredNews>();
 
@@ -381,7 +381,7 @@ function candidates(payload: AnalysisPayload, headlines: Headline[], windows: Wi
 
 function select(items: Array<EventItem & { turn: string | null }>, windows: Window[], targetCount: NewsWindowCount) {
   const selected: typeof items = [];
-  const selectionLimit = Math.min(MAX_NEWS_ITEMS, targetCount);
+  const selectionLimit = Math.max(MIN_NEWS_ITEMS, targetCount);
   const ids = new Set<string>();
   const perDay = new Map<string, number>();
   const add = (item: (typeof items)[number]) => {

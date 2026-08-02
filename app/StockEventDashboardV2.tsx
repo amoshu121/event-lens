@@ -104,6 +104,7 @@ export default function StockEventDashboardV2() {
   const windowMetrics = payload && selectedEvent
     ? eventWindowMetrics(payload.prices, selectedEvent)
     : { preFive: null, postFive: null };
+  const newsDisplayLimit = Math.max(DEFAULT_NEWS_WINDOW_COUNT, newsWindowCount);
 
   function runTicker(ticker: string) {
     const normalized = ticker.trim().toUpperCase().replace(".", "-");
@@ -279,7 +280,7 @@ export default function StockEventDashboardV2() {
               <span>{news.length} ranked stories</span>
             </div>
             <div className="v2-news-grid">
-              {news.length ? news.slice(0, 8).map((event) => (
+              {news.length ? news.slice(0, newsDisplayLimit).map((event) => (
                 <article key={event.id} className={event.id === selectedId ? "selected" : ""}>
                   <div className="v2-news-meta"><span>{event.source}</span><time>{fullDate(event.date)}</time></div>
                   <span className="v2-category">{event.category}</span>
