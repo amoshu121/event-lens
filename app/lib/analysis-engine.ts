@@ -189,7 +189,7 @@ async function fetchSecEvents(company: SecCompany): Promise<RawEvent[]> {
       id: `sec-${accession || `${date}-${index}`}`,
       date,
       title,
-      summary: itemLabels.length ? itemLabels.join(" 路 ") : "Official filing published on SEC EDGAR.",
+      summary: itemLabels.length ? itemLabels.join(" · ") : "Official filing published on SEC EDGAR.",
       category,
       sourceKind: "SEC",
       source: "SEC EDGAR",
@@ -348,7 +348,7 @@ export async function analyzeTicker(input: string): Promise<AnalysisPayload> {
     currency: stockResult.meta.currency || "USD",
     sector: configured?.sector || "Unclassified",
     sectorEtf,
-    period: { from: first.date, to: last.date, label: "1 year 路 daily" },
+    period: { from: first.date, to: last.date, label: "1 year · daily" },
     summary: {
       latestPrice: round(last.close),
       oneYearReturnPct: round((last.close / first.close - 1) * 100),

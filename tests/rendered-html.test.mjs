@@ -40,3 +40,11 @@ test("prevents stale analysis responses from crossing deployments", async () => 
   assert.match(dashboard, /clientVersion=/);
   assert.match(dashboard, /cache: "no-store"/);
 });
+
+test("uses intentional middle-dot separators instead of mojibake", async () => {
+  const engine = await readFile(new URL("../app/lib/analysis-engine.ts", import.meta.url), "utf8");
+
+  assert.doesNotMatch(engine, /路/);
+  assert.match(engine, /itemLabels\.join\(" · "\)/);
+  assert.match(engine, /label: "1 year · daily"/);
+});
