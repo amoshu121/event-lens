@@ -19,11 +19,15 @@ test("bundles multi-date historical news for every quick pick", async () => {
   }
 });
 
-test("uses the archive before runtime news providers for quick picks", async () => {
+test("delegates all runtime news work to the resilient historical provider", async () => {
   const engine = await readFile(new URL("../app/lib/analysis-engine.ts", import.meta.url), "utf8");
   const historical = await readFile(new URL("../app/lib/historical-news.ts", import.meta.url), "utf8");
+  const provider = historical.slice(historical.indexOf("async function provider"), historical.indexOf("function companyTokens"));
+  const finnhubStep = provider.indexOf("finnhubHistory(ticker, windows)");
+  const archiveStep = provider.indexOf("HISTORICAL_NEWS_ARCHIVE[ticker]");
 
-  assert.match(engine, /HISTORICAL_NEWS_ARCHIVE\[ticker\]\?\.length \? Promise\.resolve\(\[\]\) : fetchNews/);
+  assert.doesNotMatch(engine, /news\.google\.com|fetchNews\(/);
   assert.match(historical, /Built-in historical archive - Google News sources/);
-  assert.match(historical, /if \(hasHistoricalCoverage\(archived\)\)/);
+  assert.ok(finnhubStep >= 0);
+  assert.ok(archiveStep > finnhubStep);
 });

@@ -1,5 +1,4 @@
 import { getConfiguredStock } from "./config";
-import { HISTORICAL_NEWS_ARCHIVE } from "./historical-news-archive";
 import type {
   AnalysisPayload,
   EventImpact,
@@ -203,89 +202,6 @@ async function fetchSecEvents(company: SecCompany): Promise<RawEvent[]> {
   return events;
 }
 
-function decodeXml(value: string) {
-  return value
-    .replace(/^<!\[CDATA\[|\]\]>$/g, "")
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
-    .trim();
-}
-
-function xmlTag(block: string, tag: string) {
-  const match = block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, "i"));
-  return match ? decodeXml(match[1]) : "";
-}
-
-function newsCategory(title: string) {
-  const text = title.toLowerCase();
-  if (/earnings|revenue|profit|quarter|results|eps|forecast|guidance/.test(text)) return "Financial results";
-  if (/acqui|merger|takeover|buyout|deal to buy/.test(text)) return "M&A";
-  if (/launch|unveil|product|chip|model|platform|service/.test(text)) return "Product";
-  if (/partner|alliance|agreement|contract|customer/.test(text)) return "Partnership";
-  if (/ceo|cfo|chief|executive|appoint|resign|leadership/.test(text)) return "Leadership change";
-  if (/lawsuit|court|probe|investigat|regulat|antitrust|fine|ban/.test(text)) return "Legal & regulatory";
-  if (/dividend|buyback|repurchase|offering|debt|capital/.test(text)) return "Capital allocation";
-  if (/analyst|rating|upgrade|downgrade|price target/.test(text)) return "Analyst action";
-  return "Company news";
-}
-
-function newsBaseScore(category: string) {
-  return ({
-    "Financial results": 43,
-    "M&A": 46,
-    "Legal & regulatory": 42,
-    "Product": 36,
-    "Partnership": 34,
-    "Leadership change": 39,
-    "Capital allocation": 38,
-    "Analyst action": 26,
-    "Company news": 25,
-  } as Record<string, number>)[category] || 25;
-}
-
-async function fetchNews(ticker: string, companyName: string): Promise<RawEvent[]> {
-  const query = encodeURIComponent(`${ticker} ${companyName} stock when:1y`);
-  const response = await fetch(`https://news.google.com/rss/search?q=${query}&hl=en-US&gl=US&ceid=US%3Aen`, {
-    headers: { Accept: "application/rss+xml, application/xml, text/xml" },
-    signal: AbortSignal.timeout(18_000),
-  });
-  if (!response.ok) throw new Error(`${response.status} from news.google.com`);
-  const xml = await response.text();
-  const cutoff = yearAgoIso();
-  const blocks = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
-  const seen = new Set<string>();
-  const events: RawEvent[] = [];
-
-  for (const block of blocks) {
-    const rawTitle = xmlTag(block, "title");
-    const source = xmlTag(block, "source") || "Google News";
-    const title = rawTitle.endsWith(` - ${source}`) ? rawTitle.slice(0, -(source.length + 3)) : rawTitle;
-    const published = new Date(xmlTag(block, "pubDate"));
-    const date = Number.isNaN(published.getTime()) ? "" : published.toISOString().slice(0, 10);
-    const url = xmlTag(block, "link");
-    const normalized = title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-    if (!date || date < cutoff || !title || !url || seen.has(normalized)) continue;
-    seen.add(normalized);
-    const category = newsCategory(title);
-    events.push({
-      id: `news-${published.getTime()}-${events.length}`,
-      date,
-      title,
-      summary: `Reported by ${source}; discovered through Google News RSS.`,
-      category,
-      sourceKind: "NEWS",
-      source,
-      url,
-      baseScore: newsBaseScore(category),
-    });
-  }
-  return events;
-}
-
 function mapPrices(prices: PricePoint[]) {
   return new Map(prices.map((point, index) => [point.date, { ...point, index }]));
 }
@@ -379,20 +295,18 @@ export async function analyzeTicker(input: string): Promise<AnalysisPayload> {
   const companyName = stockResult.meta.longName || stockResult.meta.shortName || secCompanyResult?.title || configured?.name || ticker;
   const sectorEtf = configured?.sectorEtf || "SPY";
 
-  const [spyResult, sectorResult, secResult, newsResult] = await Promise.allSettled([
+  const [spyResult, sectorResult, secResult] = await Promise.allSettled([
     fetchPrices("SPY"),
     sectorEtf === "SPY" ? Promise.resolve(null) : fetchPrices(sectorEtf),
     secCompanyResult ? fetchSecEvents(secCompanyResult) : Promise.resolve([]),
-    HISTORICAL_NEWS_ARCHIVE[ticker]?.length ? Promise.resolve([]) : fetchNews(ticker, companyName),
   ]);
 
   if (spyResult.status === "rejected") throw new Error("The SPY benchmark is temporarily unavailable. Please try again.");
   const warnings: string[] = [];
   const secEvents = secResult.status === "fulfilled" ? secResult.value : [];
-  const newsEvents = newsResult.status === "fulfilled" ? newsResult.value : [];
+  const newsEvents: RawEvent[] = [];
   if (!secCompanyResult) warnings.push("No SEC ticker match was found; the analysis uses price and news data only.");
   else if (secResult.status === "rejected") warnings.push("SEC EDGAR was temporarily unavailable; filing events are omitted.");
-  if (newsResult.status === "rejected") warnings.push("Google News RSS was temporarily unavailable; news events are omitted.");
   if (sectorResult.status === "rejected") warnings.push(`The ${sectorEtf} sector benchmark was unavailable; SPY is used instead.`);
 
   const allStockPrices = stockResult.prices;
@@ -451,9 +365,9 @@ export async function analyzeTicker(input: string): Promise<AnalysisPayload> {
         records: secEvents.length,
       },
       news: {
-        status: newsResult.status === "fulfilled" ? "live" : "unavailable",
-        label: "Google News RSS",
-        records: newsEvents.length,
+        status: "unavailable",
+        label: "Historical company news",
+        records: 0,
       },
     },
     warnings,

@@ -2,14 +2,15 @@ import type { AnalysisPayload, EventImpact, EventItem, PricePoint } from "../typ
 import { HISTORICAL_NEWS_ARCHIVE } from "./historical-news-archive";
 
 type Window = { date: string; start: string; end: string; strength: number };
-type Headline = { date: string; title: string; source: string; url: string; turn?: string };
-type ProviderMode = "archive" | "live" | "alternate" | "cached" | "recent";
+type Headline = { date: string; title: string; source: string; url: string; turn?: string; tickerMatched?: boolean };
+type ProviderMode = "archive" | "finnhub" | "google" | "cached" | "recent";
 type ProviderResult = { items: Headline[]; label: string; mode: ProviderMode };
-type StoredNews = { items: Headline[]; expiresAt: number };
-type JsonFeed = { items?: Array<{ url?: string; title?: string; date_published?: string }> };
+type StoredNews = { items: Headline[]; label: string; freshUntil: number; staleUntil: number };
+type FinnhubArticle = { datetime?: number; headline?: string; source?: string; url?: string };
 
 const TARGET_COUNT = 8;
-const HISTORICAL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const FRESH_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const STALE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const memoryNewsCache = new Map<string, StoredNews>();
 
 function round(value: number, digits = 2) {
@@ -33,7 +34,7 @@ function hasHistoricalCoverage(items: Headline[]) {
 }
 
 function newsCacheRequest(ticker: string) {
-  return new Request(`https://event-lens-stocks.amoshu250.chatgpt.site/__internal/news-cache/${encodeURIComponent(ticker)}`);
+  return new Request(`https://event-lens-stocks.amoshu250.chatgpt.site/__internal/news-cache/v3/${encodeURIComponent(ticker)}`);
 }
 
 function edgeNewsCache() {
@@ -41,33 +42,50 @@ function edgeNewsCache() {
   return cacheStorage?.default;
 }
 
-async function readCachedNews(ticker: string): Promise<ProviderResult | null> {
+function cachedResult(stored: StoredNews): ProviderResult {
+  return { items: stored.items, label: stored.label, mode: "cached" };
+}
+
+async function readCachedNews(ticker: string, allowStale = false): Promise<ProviderResult | null> {
+  const now = Date.now();
   const memory = memoryNewsCache.get(ticker);
-  if (memory && memory.expiresAt > Date.now() && memory.items.length) {
-    return { items: memory.items, label: "Google News RSS - cached historical coverage", mode: "cached" };
+  if (memory && memory.items.length && (memory.freshUntil > now || (allowStale && memory.staleUntil > now))) {
+    return cachedResult(memory);
   }
   try {
     const response = await edgeNewsCache()?.match(newsCacheRequest(ticker));
     if (!response) return null;
     const stored = await response.json() as StoredNews;
-    if (!stored.items?.length || stored.expiresAt <= Date.now()) return null;
+    if (!stored.items?.length || (!allowStale && stored.freshUntil <= now) || stored.staleUntil <= now) return null;
     memoryNewsCache.set(ticker, stored);
-    return { items: stored.items, label: "Google News RSS - cached historical coverage", mode: "cached" };
+    return cachedResult(stored);
   } catch {
     return null;
   }
 }
 
-async function writeCachedNews(ticker: string, items: Headline[]) {
+function cachedLabel(label: string) {
+  if (label.startsWith("Finnhub")) return "Finnhub Company News - cached historical coverage";
+  if (label.startsWith("Google")) return "Google News RSS - cached historical coverage";
+  return `${label} - cached historical coverage`;
+}
+
+async function writeCachedNews(ticker: string, items: Headline[], label: string) {
   if (!items.length) return;
-  const stored: StoredNews = { items, expiresAt: Date.now() + HISTORICAL_CACHE_TTL_MS };
+  const now = Date.now();
+  const stored: StoredNews = {
+    items,
+    label: cachedLabel(label),
+    freshUntil: now + FRESH_CACHE_TTL_MS,
+    staleUntil: now + STALE_CACHE_TTL_MS,
+  };
   memoryNewsCache.set(ticker, stored);
   try {
     await edgeNewsCache()?.put(
       newsCacheRequest(ticker),
       new Response(JSON.stringify(stored), {
         headers: {
-          "Cache-Control": `public, max-age=${HISTORICAL_CACHE_TTL_MS / 1000}`,
+          "Cache-Control": `public, max-age=${STALE_CACHE_TTL_MS / 1000}`,
           "Content-Type": "application/json",
         },
       }),
@@ -194,44 +212,43 @@ function googleSearchUrl(ticker: string, name: string, start: string, end: strin
   return url.href;
 }
 
-async function googleWindow(ticker: string, name: string, window: Window) {
-  const xml = await fetchXml(googleSearchUrl(ticker, name, window.start, window.end));
-  return parseRss(xml, "Google News", window.date);
-}
-
-async function alternateWindow(ticker: string, name: string, window: Window) {
-  const proxy = new URL("https://feed2json.org/convert");
-  proxy.searchParams.set("url", googleSearchUrl(ticker, name, window.start, window.end));
-  const response = await fetch(proxy, {
-    headers: {
-      Accept: "application/json",
-      "User-Agent": "Mozilla/5.0 (compatible; EventLens/1.0)",
-    },
-    signal: AbortSignal.timeout(15_000),
+async function finnhubWindow(ticker: string, window: Window) {
+  const token = process.env.FINNHUB_API_KEY?.trim();
+  if (!token) throw new Error("FINNHUB_API_KEY is not configured");
+  const url = new URL("https://finnhub.io/api/v1/company-news");
+  url.search = new URLSearchParams({ symbol: ticker, from: window.start, to: window.end, token }).toString();
+  const response = await fetch(url, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(8_000),
     cf: { cacheEverything: true, cacheTtl: 21_600 },
   } as RequestInit & { cf: { cacheEverything: boolean; cacheTtl: number } });
-  if (!response.ok) throw new Error(`${response.status} from feed2json.org`);
-  const body = await response.json() as JsonFeed;
-  return (body.items || []).flatMap((item): Headline[] => {
-    if (!item.title || !item.url || !item.date_published) return [];
-    const date = new Date(item.date_published);
+  if (!response.ok) throw new Error(`${response.status} from finnhub.io`);
+  const body = await response.json() as FinnhubArticle[] | { error?: string };
+  if (!Array.isArray(body)) throw new Error(body.error || "Invalid Finnhub response");
+  return body.slice(0, 60).flatMap((article): Headline[] => {
+    if (!article.datetime || !article.headline || !article.url) return [];
+    const date = new Date(article.datetime * 1000);
     if (Number.isNaN(date.getTime())) return [];
-    const divider = item.title.lastIndexOf(" - ");
-    const source = divider > 0 ? item.title.slice(divider + 3).trim() : "Google News";
-    const title = divider > 0 ? item.title.slice(0, divider).trim() : item.title.trim();
-    return title ? [{ date: date.toISOString().slice(0, 10), title, source, url: item.url, turn: window.date }] : [];
+    return [{
+      date: date.toISOString().slice(0, 10),
+      title: article.headline.trim(),
+      source: article.source?.trim() || "Finnhub",
+      url: article.url,
+      turn: window.date,
+      tickerMatched: true,
+    }];
   });
 }
 
-async function alternateHistory(ticker: string, name: string, windows: Window[]): Promise<ProviderResult> {
+async function finnhubHistory(ticker: string, windows: Window[]): Promise<ProviderResult> {
   const items: Headline[] = [];
   for (let index = 0; index < windows.length; index += 4) {
     const batch = windows.slice(index, index + 4);
-    const results = await Promise.allSettled(batch.map((window) => alternateWindow(ticker, name, window)));
+    const results = await Promise.allSettled(batch.map((window) => finnhubWindow(ticker, window)));
     items.push(...results.flatMap((result) => result.status === "fulfilled" ? result.value : []));
   }
-  if (!items.length) throw new Error("No historical alternate news results");
-  return { items, label: "Google News via Feed2JSON - historical fallback", mode: "alternate" };
+  if (!items.length) throw new Error("No Finnhub company news results");
+  return { items, label: "Finnhub Company News - price-move windows", mode: "finnhub" };
 }
 
 async function googlePeriod(ticker: string, name: string, windows: Window[]) {
@@ -241,19 +258,9 @@ async function googlePeriod(ticker: string, name: string, windows: Window[]) {
 }
 
 async function googleHistory(ticker: string, name: string, windows: Window[]): Promise<ProviderResult> {
-  const broad = await googlePeriod(ticker, name, windows).catch(() => [] as Headline[]);
-  if (hasHistoricalCoverage(broad)) {
-    return { items: broad, label: "Google News RSS - historical coverage", mode: "live" };
-  }
-
-  const items: Headline[] = [...broad];
-  for (let index = 0; index < windows.length; index += 3) {
-    const batch = windows.slice(index, index + 3);
-    const results = await Promise.allSettled(batch.map((window) => googleWindow(ticker, name, window)));
-    items.push(...results.flatMap((result) => result.status === "fulfilled" ? result.value : []));
-  }
+  const items = await googlePeriod(ticker, name, windows);
   if (!items.length) throw new Error("No historical Google News results");
-  return { items, label: "Google News RSS - price-move windows", mode: "live" };
+  return { items, label: "Google News RSS - historical fallback", mode: "google" };
 }
 
 async function yahooRecent(ticker: string): Promise<ProviderResult> {
@@ -264,36 +271,36 @@ async function yahooRecent(ticker: string): Promise<ProviderResult> {
 }
 
 async function provider(ticker: string, name: string, windows: Window[], existing: Headline[]) {
+  const freshCached = await readCachedNews(ticker);
+  if (freshCached && hasHistoricalCoverage(freshCached.items)) return freshCached;
+
+  try {
+    const primary = await finnhubHistory(ticker, windows);
+    if (!hasHistoricalCoverage(primary.items)) throw new Error("Finnhub coverage was too narrow");
+    await writeCachedNews(ticker, primary.items, primary.label);
+    return primary;
+  } catch {
+    const staleCached = await readCachedNews(ticker, true);
+    if (staleCached && hasHistoricalCoverage(staleCached.items)) return staleCached;
+  }
+
   const archived = HISTORICAL_NEWS_ARCHIVE[ticker] || [];
   if (hasHistoricalCoverage(archived)) {
     return { items: archived, label: "Built-in historical archive - Google News sources", mode: "archive" };
   }
 
   if (hasHistoricalCoverage(existing)) {
-    await writeCachedNews(ticker, existing);
-    return { items: existing, label: "Google News RSS - historical coverage", mode: "live" } satisfies ProviderResult;
+    await writeCachedNews(ticker, existing, "Available historical news");
+    return { items: existing, label: "Available historical news", mode: "google" } satisfies ProviderResult;
   }
 
-  const cached = await readCachedNews(ticker);
-  if (cached && hasHistoricalCoverage(cached.items)) return cached;
-
   try {
-    const live = await googleHistory(ticker, name, windows);
-    await writeCachedNews(ticker, [...live.items, ...existing]);
-    return live;
+    const fallback = await googleHistory(ticker, name, windows);
+    await writeCachedNews(ticker, [...fallback.items, ...existing], fallback.label);
+    return fallback;
   } catch {
-    try {
-      const alternate = await alternateHistory(ticker, name, windows);
-      await writeCachedNews(ticker, [...alternate.items, ...existing]);
-      return alternate;
-    } catch {
-      if (cached) return cached;
-      if (existing.length) {
-        await writeCachedNews(ticker, existing);
-        return { items: existing, label: "Google News RSS - available historical results", mode: "live" };
-      }
-      return yahooRecent(ticker);
-    }
+    if (existing.length) return { items: existing, label: "Available historical news", mode: "google" };
+    return yahooRecent(ticker);
   }
 }
 
@@ -302,8 +309,9 @@ function companyTokens(payload: AnalysisPayload) {
   return companyName(payload.companyName).toLowerCase().split(/\s+/).filter((token) => token.length >= 3 && !ignored.has(token));
 }
 
-function relevant(payload: AnalysisPayload, title: string) {
-  const text = title.toLowerCase();
+function relevant(payload: AnalysisPayload, headline: Headline) {
+  if (headline.tickerMatched) return true;
+  const text = headline.title.toLowerCase();
   return text.includes(payload.ticker.toLowerCase()) || companyTokens(payload).some((token) => text.includes(token));
 }
 
@@ -315,7 +323,7 @@ function candidates(payload: AnalysisPayload, headlines: Headline[], windows: Wi
   const seen = new Set<string>();
   return headlines.flatMap((headline, index): Array<EventItem & { turn: string | null }> => {
     const key = normalize(headline.title);
-    if (!key || seen.has(key) || !relevant(payload, headline.title) || headline.date < payload.period.from || headline.date > payload.period.to) return [];
+    if (!key || seen.has(key) || !relevant(payload, headline) || headline.date < payload.period.from || headline.date > payload.period.to) return [];
     seen.add(key);
     const measured = impact(payload.prices, headline.date);
     if (!measured.marketDate) return [];
@@ -371,8 +379,8 @@ export async function addHistoricalNews(payload: AnalysisPayload): Promise<Analy
       .sort((a, b) => b.score - a.score || b.date.localeCompare(a.date))
       .map((event, index) => ({ ...event, rank: index + 1 }));
     const warnings = payload.warnings.filter((warning) => !warning.includes("Google News RSS was temporarily unavailable"));
-    if (result.mode === "alternate") warnings.push("Direct Google News RSS was unavailable; historical date windows were recovered through Feed2JSON.");
-    if (result.mode === "cached") warnings.push("Live Google News was temporarily unavailable; the last successful historical coverage is shown.");
+    if (result.mode === "google") warnings.push("Finnhub Company News was unavailable; a bounded Google News historical fallback is shown.");
+    if (result.mode === "cached") warnings.push("Live company news was temporarily unavailable; the last successful historical coverage is shown.");
     if (result.mode === "recent") warnings.push(`${result.label} is active because both historical access paths and the cache were unavailable.`);
     return {
       ...payload,
