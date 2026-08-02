@@ -19,8 +19,11 @@ test("uses Finnhub company news around each significant price window", async () 
   assert.match(news, /process\.env\.FINNHUB_API_KEY\?\.trim\(\)/);
   assert.match(news, /https:\/\/finnhub\.io\/api\/v1\/company-news/);
   assert.match(news, /new URLSearchParams\(\{ symbol: ticker, from: window\.start, to: window\.end, token \}\)/);
-  assert.match(news, /windows\.slice\(index, index \+ 4\)/);
-  assert.match(news, /hasHistoricalCoverage\(primary\.items\)/);
+  assert.match(news, /if \(index > 0\) await delay\(1_050\)/);
+  assert.match(news, /await delay\(1_500\)/);
+  assert.match(news, /hasHistoricalCoverage\(matched\)/);
+  assert.match(news, /hasPriceWindowCoverage\(matched\)/);
+  assert.match(news, /headlineMatchesCompany\(ticker, name, headline\)/);
 });
 
 test("uses Finnhub, then one bounded Google request, then recent-only Yahoo", async () => {

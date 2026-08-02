@@ -14,7 +14,7 @@ import {
 import type { AnalysisPayload, EventItem, TickerSuggestion } from "./types";
 
 const QUICK_PICKS = ["AAPL", "NVDA", "MSFT", "TSLA", "JPM"];
-const ANALYSIS_API_VERSION = "2026-08-02-finnhub-v1";
+const ANALYSIS_API_VERSION = "2026-08-02-finnhub-v2";
 
 function AnalysisMetric({ label, value, detail, valueTone = "" }: { label: string; value: string; detail: string; valueTone?: string }) {
   return <div className="v2-analysis-metric"><span>{label}</span><strong className={valueTone}>{value}</strong><p>{detail}</p></div>;

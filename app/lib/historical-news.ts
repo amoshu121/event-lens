@@ -30,11 +30,15 @@ function offset(date: string, days: number) {
 
 function hasHistoricalCoverage(items: Headline[]) {
   const dates = [...new Set(items.map((item) => item.date).filter(Boolean))].sort();
-  return dates.length >= 4 && distance(dates[0], dates.at(-1) || dates[0]) >= 60;
+  return dates.length >= 4 && distance(dates[0], dates.at(-1) || dates[0]) >= 120;
+}
+
+function hasPriceWindowCoverage(items: Headline[]) {
+  return new Set(items.map((item) => item.turn).filter(Boolean)).size >= 5;
 }
 
 function newsCacheRequest(ticker: string) {
-  return new Request(`https://event-lens-stocks.amoshu250.chatgpt.site/__internal/news-cache/v3/${encodeURIComponent(ticker)}`);
+  return new Request(`https://event-lens-stocks.amoshu250.chatgpt.site/__internal/news-cache/v4/${encodeURIComponent(ticker)}`);
 }
 
 function edgeNewsCache() {
@@ -212,6 +216,18 @@ function googleSearchUrl(ticker: string, name: string, start: string, end: strin
   return url.href;
 }
 
+function headlineMatchesCompany(ticker: string, name: string, headline: Headline) {
+  const aliases: Record<string, string[]> = { GOOG: ["google"], GOOGL: ["google"] };
+  const ignored = new Set(["inc", "incorporated", "corporation", "corp", "company", "holdings", "holding", "group", "plc", "the"]);
+  const words = new Set(normalize(headline.title).split(" ").filter(Boolean));
+  const identifiers = [
+    normalize(ticker),
+    ...companyName(name).toLowerCase().split(/\s+/),
+    ...(aliases[ticker] || []),
+  ].filter((token) => token.length >= 2 && !ignored.has(token));
+  return identifiers.some((token) => words.has(token));
+}
+
 async function finnhubWindow(ticker: string, window: Window) {
   const token = process.env.FINNHUB_API_KEY?.trim();
   if (!token) throw new Error("FINNHUB_API_KEY is not configured");
@@ -240,12 +256,25 @@ async function finnhubWindow(ticker: string, window: Window) {
   });
 }
 
+function delay(milliseconds: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+}
+
 async function finnhubHistory(ticker: string, windows: Window[]): Promise<ProviderResult> {
   const items: Headline[] = [];
-  for (let index = 0; index < windows.length; index += 4) {
-    const batch = windows.slice(index, index + 4);
-    const results = await Promise.allSettled(batch.map((window) => finnhubWindow(ticker, window)));
-    items.push(...results.flatMap((result) => result.status === "fulfilled" ? result.value : []));
+  for (let index = 0; index < windows.length; index += 1) {
+    if (index > 0) await delay(1_050);
+    try {
+      items.push(...await finnhubWindow(ticker, windows[index]));
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.startsWith("429 ")) continue;
+      await delay(1_500);
+      try {
+        items.push(...await finnhubWindow(ticker, windows[index]));
+      } catch {
+        // A different provider or the stale cache will be used when coverage is too narrow.
+      }
+    }
   }
   if (!items.length) throw new Error("No Finnhub company news results");
   return { items, label: "Finnhub Company News - price-move windows", mode: "finnhub" };
@@ -276,9 +305,10 @@ async function provider(ticker: string, name: string, windows: Window[], existin
 
   try {
     const primary = await finnhubHistory(ticker, windows);
-    if (!hasHistoricalCoverage(primary.items)) throw new Error("Finnhub coverage was too narrow");
-    await writeCachedNews(ticker, primary.items, primary.label);
-    return primary;
+    const matched = primary.items.filter((headline) => headlineMatchesCompany(ticker, name, headline));
+    if (!hasHistoricalCoverage(matched) || !hasPriceWindowCoverage(matched)) throw new Error("Finnhub coverage was too narrow");
+    await writeCachedNews(ticker, matched, primary.label);
+    return { ...primary, items: matched };
   } catch {
     const staleCached = await readCachedNews(ticker, true);
     if (staleCached && hasHistoricalCoverage(staleCached.items)) return staleCached;
@@ -304,15 +334,8 @@ async function provider(ticker: string, name: string, windows: Window[], existin
   }
 }
 
-function companyTokens(payload: AnalysisPayload) {
-  const ignored = new Set(["inc", "incorporated", "corporation", "corp", "company", "holdings", "holding", "group", "plc", "the"]);
-  return companyName(payload.companyName).toLowerCase().split(/\s+/).filter((token) => token.length >= 3 && !ignored.has(token));
-}
-
 function relevant(payload: AnalysisPayload, headline: Headline) {
-  if (headline.tickerMatched) return true;
-  const text = headline.title.toLowerCase();
-  return text.includes(payload.ticker.toLowerCase()) || companyTokens(payload).some((token) => text.includes(token));
+  return headlineMatchesCompany(payload.ticker, payload.companyName, headline);
 }
 
 function nearest(date: string, windows: Window[]) {
