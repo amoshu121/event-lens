@@ -11,6 +11,7 @@ type FinnhubArticle = { datetime?: number; headline?: string; source?: string; u
 
 const FRESH_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const MIN_NEWS_ITEMS = 8;
+const MAX_NEWS_PER_WINDOW = 2;
 const STALE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const memoryNewsCache = new Map<string, StoredNews>();
 
@@ -383,19 +384,48 @@ function select(items: Array<EventItem & { turn: string | null }>, windows: Wind
   const selected: typeof items = [];
   const selectionLimit = Math.max(MIN_NEWS_ITEMS, targetCount);
   const ids = new Set<string>();
-  const perDay = new Map<string, number>();
-  const add = (item: (typeof items)[number]) => {
-    if (ids.has(item.id) || (perDay.get(item.date) || 0) >= 2) return;
-    selected.push(item); ids.add(item.id); perDay.set(item.date, (perDay.get(item.date) || 0) + 1);
-  };
-  for (const window of [...windows].sort((a, b) => b.strength - a.strength)) {
-    if (selected.length >= selectionLimit) break;
-    const match = items.filter((item) => !ids.has(item.id) && distance(item.date, window.date) <= 4).sort((a, b) => b.score - a.score)[0];
-    if (match) add(match);
+  const dates = new Set<string>();
+  const perWindow = windows.map(() => 0);
+  const buckets = windows.map(() => [] as typeof items);
+  const windowOrder = windows
+    .map((window, index) => ({ index, strength: window.strength }))
+    .sort((left, right) => right.strength - left.strength)
+    .map(({ index }) => index);
+
+  for (const item of items) {
+    const assigned = item.turn ? windows.findIndex((window) => window.date === item.turn) : -1;
+    const windowIndex = assigned >= 0
+      ? assigned
+      : windows.reduce((best, window, index) => distance(item.date, window.date) < best.days ? { index, days: distance(item.date, window.date) } : best, { index: 0, days: Number.POSITIVE_INFINITY }).index;
+    buckets[windowIndex].push(item);
   }
-  for (const item of [...items].sort((a, b) => b.score - a.score || b.date.localeCompare(a.date))) {
+  for (const bucket of buckets) bucket.sort((left, right) => right.score - left.score || left.date.localeCompare(right.date));
+
+  const takeFromWindow = (windowIndex: number) => {
+    if (perWindow[windowIndex] >= MAX_NEWS_PER_WINDOW) return false;
+    const match = buckets[windowIndex].find((item) => !ids.has(item.id) && !dates.has(item.date));
+    if (!match) return false;
+    selected.push(match);
+    ids.add(match.id);
+    dates.add(match.date);
+    perWindow[windowIndex] += 1;
+    return true;
+  };
+
+  // First cover as many distinct price windows as the available news permits.
+  for (const windowIndex of windowOrder) {
     if (selected.length >= selectionLimit) break;
-    add(item);
+    takeFromWindow(windowIndex);
+  }
+
+  // Fill remaining slots round-robin, while keeping any one window from dominating.
+  while (selected.length < selectionLimit) {
+    let added = false;
+    for (const windowIndex of windowOrder) {
+      if (selected.length >= selectionLimit) break;
+      added = takeFromWindow(windowIndex) || added;
+    }
+    if (!added) break;
   }
   return selected.slice(0, selectionLimit).map(({ turn: _, ...event }) => event);
 }

@@ -59,6 +59,18 @@ test("makes the number of price windows user configurable end to end", async () 
   assert.match(analysis, /addHistoricalNews\(raw, newsWindowCount\)/);
 });
 
+test("spreads selected news across price windows and limits each date to one story", async () => {
+  const news = await readFile(new URL("../app/lib/historical-news.ts", import.meta.url), "utf8");
+
+  assert.match(news, /MAX_NEWS_PER_WINDOW = 2/);
+  assert.match(news, /const buckets = windows\.map/);
+  assert.match(news, /for \(const windowIndex of windowOrder\)/);
+  assert.match(news, /while \(selected\.length < selectionLimit\)/);
+  assert.match(news, /!dates\.has\(item\.date\)/);
+  assert.match(news, /dates\.add\(match\.date\)/);
+  assert.doesNotMatch(news, /perDay\.get\(item\.date\).*>= 2/);
+});
+
 test("documents the server-only Finnhub variable without a real credential", async () => {
   const example = await readFile(new URL("../.env.example", import.meta.url), "utf8");
   const ignore = await readFile(new URL("../.gitignore", import.meta.url), "utf8");
