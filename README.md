@@ -4,7 +4,11 @@ Event Lens is a public research prototype that connects one year of US equity pr
 
 **Live demo:** https://event-lens-stocks.amoshu250.chatgpt.site/
 
+**Product brief:** [Design decisions and approach](docs/PRODUCT_BRIEF.md)
+
 > Event Lens reports observed associations, not causal conclusions. It is a research demonstration and not investment advice.
+
+![Event Lens — price and event intelligence](public/social-preview.png)
 
 ## What the product does
 
@@ -43,7 +47,7 @@ ticker
 - The user can divide the one-year price series into 4, 6, 8, 10, or 12 segments; eight is the balanced default. The strongest move or reversal in each segment becomes a target window.
 - Finnhub company news is queried sequentially around the selected number of windows to respect rate limits. Headlines must directly match the ticker, issuer name, or an explicit brand alias.
 - The minimum accepted historical coverage scales with the selected number of windows, preventing narrow recent-only results from being presented as annual coverage.
-- Results are deduplicated, limited to two stories per date, and ranked by event type, proximity to a significant move, observed price response, and volume surprise. The display limit is eight stories for 4-8 windows, ten for 10 windows, and twelve for 12 windows.
+- Results are deduplicated and distributed across price windows before any window receives a second story. The chart shows at most one story per date and two per window. Stories are ranked by event type, proximity to a significant move, observed price response, and volume surprise. The display limit is eight stories for 4-8 windows, ten for 10 windows, and twelve for 12 windows.
 - SEC forms such as 8-K, 10-Q, and 10-K provide official company evidence.
 - Federal Reserve releases add macro context.
 - A reversal detector labels large local turns that do not have a nearby high-confidence catalyst. These remain explicitly unmatched rather than being assigned a speculative cause.
@@ -124,7 +128,7 @@ app/
   lib/                     Data acquisition, event selection, and impact logic
   StockEventDashboardV2.tsx Product UI
 tests/                     Regression and resilience tests
-docs/                      Delivery write-up
+docs/                      Product brief
 ```
 
 ## Limitations
