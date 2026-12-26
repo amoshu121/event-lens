@@ -1,46 +1,34 @@
 # Event Lens
 
-Event Lens is a public research prototype that connects one year of US equity prices with company disclosures, company news, macro context, and measured market response.
+Pick a move on a US stock chart. See which filings, headlines and Federal Reserve announcements appeared nearby, then compare the stock with its sector and the broader market.
 
-**Live demo:** https://event-lens-stocks.amoshu250.chatgpt.site/
+**[▶ Explore a ticker](https://event-lens-stocks.amoshu250.chatgpt.site/)**　 · 　[Run locally](#run-locally)　 · 　[Design decisions](docs/PRODUCT_BRIEF.md)　 · 　[中文技术详解](docs/TECHNICAL_WALKTHROUGH_CN.md)
 
-**Product brief:** [Design decisions and approach](docs/PRODUCT_BRIEF.md)
+[![Event Lens showing the AAPL price series and linked event markers over 251 trading sessions](docs/preview.png)](https://event-lens-stocks.amoshu250.chatgpt.site/)
 
-> Event Lens reports observed associations, not causal conclusions. It is a research demonstration and not investment advice.
+*One AAPL query returned 251 trading sessions. The chart and its sources change as new data arrives.*
 
-![Event Lens — price and event intelligence](public/social-preview.png)
+## Follow one event
 
-## What the product does
+1. Search for a company or ticker. A first request may take 10–15 seconds.
+2. Select a marker and open its source. Diamonds mark turns with no clear nearby explanation.
+3. Compare the stock’s move with SPY and its sector ETF. Check the volume against the previous 20 trading sessions.
 
-1. Accepts a US stock ticker or company name, with SEC-based autocomplete.
-2. Displays one year of daily prices on an interactive, zoomable chart.
-3. Places SEC filings, company news, Federal Reserve events, and unmatched price turns directly on the price series.
-4. Lets the user select any event and inspect the original evidence.
-5. Calculates the event-aligned stock move, broad-market and sector-relative performance, volume surprise, surrounding price context, and a materiality score.
-6. Summarizes what happened and clearly separates association from causation.
+These comparisons describe associations. Timing alone cannot establish the cause of a price move. This prototype is for research only.
 
-## Reasoning and approach
+## How the chart is built
 
-A chronological news list does not answer the most useful research question: *which events were close to the price moves that deserve attention?* Event Lens therefore starts from the price series, identifies significant windows across the full year, and searches for evidence near those windows.
+The app first locates significant moves across a year of prices. It then searches for nearby evidence so that recent headlines do not crowd out earlier events.
 
-The pipeline is:
+| Stage | What the app does |
+| --- | --- |
+| Locate | Split the price history into windows and flag moves or reversals. |
+| Match | Retrieve filings, company news and macro announcements. Align dates to trading sessions. |
+| Rank | Remove duplicates and compare price response, volume and source quality. |
+| Review | Show the source and market impact side by side. Keep unexplained turns visible. |
 
-```text
-ticker
-  -> price, benchmark, and company metadata
-  -> significant price windows
-  -> SEC, company-news, macro, and unmatched-turn candidates
-  -> date alignment and market-impact calculation
-  -> relevance filtering, deduplication, ranking, and visualization
-```
-
-## Product flow
-
-1. Search by company name or exact US ticker. Autocomplete uses the SEC issuer directory.
-2. Click a filing, news, macro, or unmatched-turn marker on the one-year price chart.
-3. Read the selected event and open its original public source.
-4. Review a dedicated impact panel with metric definitions and a plain-language interpretation.
-5. Browse news evidence separately from impact analysis; inspect official filings in a secondary disclosure table.
+<details>
+<summary><b>Selection rules, metric definitions and data providers</b></summary>
 
 ## Event selection
 
@@ -61,7 +49,7 @@ ticker
 - Volume surprise: event-session volume divided by the prior 20-session average.
 - Pre-event five-day move: context for possible anticipation or pre-existing momentum.
 - Post-event five-day move: raw stock movement through five aligned sessions.
-- Materiality score: a relative ranking index combining source weight, response size, persistence, and volume; it is not a probability.
+- Materiality score: a relative ranking index combining source weight, response size, persistence, and volume. It does not estimate probability.
 
 ## Data sources
 
@@ -83,6 +71,8 @@ ticker
 - Source labels in the UI reveal whether the result is live, cached, historical fallback, or recent-only fallback.
 - Every selected event is aligned to a real trading session before metrics are shown.
 
+</details>
+
 ## Technology
 
 - Next.js 16, React 19, TypeScript, and vinext
@@ -92,19 +82,22 @@ ticker
 
 ## Run locally
 
-Requirements: Node.js 22.13 or newer and a Finnhub API key.
+Use Node.js 22.13 or newer and a Finnhub API key.
 
 ```bash
 npm install
 cp .env.example .env.local
-npm run dev
 ```
 
-Set the following values in `.env.local`:
+Set the following values in `.env.local` before starting the development server.
 
 ```dotenv
 FINNHUB_API_KEY=your_key_here
 SEC_USER_AGENT=StockEventLens/1.0 your_email@example.com
+```
+
+```bash
+npm run dev
 ```
 
 Never commit `.env.local`. The repository includes only `.env.example`.
